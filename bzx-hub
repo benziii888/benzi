@@ -43,12 +43,19 @@ local S = {
 	AimSmooth = 8,
 	AimFOV = 180,
 	AimPart = "Head",
+
+	-- Christmas Gift ESP
+	GiftESP = false,
+	GiftCol = Color3.fromRGB(0, 255, 120),
+	GiftTreeESP = false,
+	GiftTreeCol = Color3.fromRGB(255, 200, 50),
+	GiftShowDist = true,
 }
 
 local flying, flyBV, flyBG = false, nil, nil
 local flyVel = Vector3.zero
 local isSkill, lastSkill = false, 0
-local ActiveK, ActiveS = {}, {}
+local ActiveK, ActiveS, ActiveGift, ActiveTree = {}, {}, {}, {}
 local ConfigFolder = "BZX_Configs"
 local ConfigNameBox
 local lastCamCF = nil
@@ -849,6 +856,21 @@ local function BuildVisuals()
 	Toggle("Custom Red Light", S.RedLight, function(v) S.RedLight = v end)
 	ColorPicker("Red Light Color", S.RedLightCol, function(c) S.RedLightCol = c end)
 
+	Section("CHRISTMAS GIFT")
+	Toggle("Gift ESP", S.GiftESP, function(v)
+		S.GiftESP = v
+		if not v then ClearGifts() end
+		Notif(v and "Gift ESP ON" or "Gift ESP OFF")
+	end)
+	ColorPicker("Gift Color", S.GiftCol, function(c) S.GiftCol = c RefreshGiftColors() end)
+	Toggle("Tree ESP", S.GiftTreeESP, function(v)
+		S.GiftTreeESP = v
+		if not v then ClearTrees() end
+		Notif(v and "Tree ESP ON" or "Tree ESP OFF")
+	end)
+	ColorPicker("Tree Color", S.GiftTreeCol, function(c) S.GiftTreeCol = c RefreshTreeColors() end)
+	Toggle("Show Distance", S.GiftShowDist, function(v) S.GiftShowDist = v end)
+
 	Section("MOVEMENT")
 	Toggle("Speed Hack", S.Speed, function(v) S.Speed = v end)
 	Slider("Speed", 16, 120, S.SpeedVal, function(v) S.SpeedVal = v end)
@@ -1516,6 +1538,8 @@ local function ApplyAll()
 	ApplyPerf()
 	if not S.KillerChams then ClearK() end
 	if not S.SurvivorChams then ClearS() end
+	if not S.GiftESP then ClearGifts() end
+	if not S.GiftTreeESP then ClearTrees() end
 	if not S.Fly and flying then StopFly() end
 	UIS.MouseIconEnabled = S.Cursor
 	UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
@@ -1989,6 +2013,260 @@ local function TryAutoParry()
 	end
 end
 
+
+-- ---------- Christmas Gift / Tree ESP ----------
+-- Violence District Christmas: gifts on map → deliver to christmas tree for Ornaments.
+-- Name heuristics + ProximityPrompt/ClickDetector interactables.
+
+local GIFT_NAME_KEYS = {
+	"gift", "present", "kado", "hadiah", "parcel", "box",
+	"christmasgift", "xmasgift", "ornamentgift", "eventgift",
+}
+local TREE_NAME_KEYS = {
+	"christmastree", "xmas tree", "xmas_tree", "christmas_tree",
+	"tree", "pohon", "deliverytree", "ornamenttree",
+}
+
+local function nameMatches(name, keys)
+	local n = tostring(name or ""):lower()
+	if n == "" then return false end
+	for _, k in ipairs(keys) do
+		if n:find(k, 1, true) then return true end
+	end
+	return false
+end
+
+local function isGiftCandidate(inst)
+	if not inst or not inst.Parent then return false end
+	if inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder") then
+		if nameMatches(inst.Name, GIFT_NAME_KEYS) then return true end
+	end
+	-- interactable marker (common on event pickups)
+	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+		local p = inst.Parent
+		if p and nameMatches(p.Name, GIFT_NAME_KEYS) then return true end
+		-- parent may be generic "Interact" — still accept if prompt text mentions gift
+		local ok, txt = pcall(function()
+			if inst:IsA("ProximityPrompt") then
+				return (inst.ObjectText or "") .. " " .. (inst.ActionText or "")
+			end
+			return ""
+		end)
+		if ok and nameMatches(txt, GIFT_NAME_KEYS) then return true end
+	end
+	return false
+end
+
+local function isTreeCandidate(inst)
+	if not inst or not inst.Parent then return false end
+	if inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder") then
+		local n = tostring(inst.Name):lower()
+		-- avoid matching random "tree" props: prefer christmas-related
+		if n:find("christmas", 1, true) or n:find("xmas", 1, true) or n:find("ornament", 1, true) then
+			if n:find("tree", 1, true) or n:find("pohon", 1, true) then return true end
+		end
+		if nameMatches(n, {"christmastree", "xmas_tree", "christmas_tree", "deliverytree", "ornamenttree"}) then
+			return true
+		end
+	end
+	return false
+end
+
+local function rootAdornee(inst)
+	if not inst then return nil end
+	if inst:IsA("Model") then
+		return inst.PrimaryPart or inst:FindFirstChild("HumanoidRootPart") or inst:FindFirstChildWhichIsA("BasePart")
+	end
+	if inst:IsA("BasePart") then return inst end
+	local p = inst.Parent
+	if p then
+		if p:IsA("Model") then
+			return p.PrimaryPart or p:FindFirstChildWhichIsA("BasePart") or p
+		end
+		if p:IsA("BasePart") then return p end
+	end
+	return inst:IsA("BasePart") and inst or nil
+end
+
+local function ensureBillboard(parent, text, col)
+	local bb = parent:FindFirstChild("BZX_GiftBB")
+	if not bb then
+		bb = Instance.new("BillboardGui")
+		bb.Name = "BZX_GiftBB"
+		bb.Size = UDim2.new(0, 120, 0, 36)
+		bb.StudsOffset = Vector3.new(0, 2.4, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = 600
+		bb.Parent = parent
+		local lab = Instance.new("TextLabel")
+		lab.Name = "Label"
+		lab.Size = UDim2.new(1, 0, 1, 0)
+		lab.BackgroundTransparency = 1
+		lab.Text = text
+		lab.TextColor3 = col
+		lab.TextStrokeTransparency = 0.4
+		lab.TextStrokeColor3 = Color3.new(0, 0, 0)
+		lab.TextSize = 14
+		lab.Font = Enum.Font.GothamBold
+		lab.Parent = bb
+	end
+	return bb
+end
+
+function ClearGifts()
+	for inst, h in pairs(ActiveGift) do
+		if h and h.Parent then pcall(function() h:Destroy() end) end
+		local adornee = rootAdornee(inst)
+		if adornee then
+			local bb = adornee:FindFirstChild("BZX_GiftBB")
+			if bb then pcall(function() bb:Destroy() end) end
+		end
+	end
+	table.clear(ActiveGift)
+end
+
+function ClearTrees()
+	for inst, h in pairs(ActiveTree) do
+		if h and h.Parent then pcall(function() h:Destroy() end) end
+		local adornee = rootAdornee(inst)
+		if adornee then
+			local bb = adornee:FindFirstChild("BZX_GiftBB")
+			if bb then pcall(function() bb:Destroy() end) end
+		end
+	end
+	table.clear(ActiveTree)
+end
+
+function RefreshGiftColors()
+	for _, h in pairs(ActiveGift) do
+		if h and h.Parent then
+			h.FillColor = S.GiftCol
+			h.OutlineColor = S.GiftCol
+		end
+	end
+end
+
+function RefreshTreeColors()
+	for _, h in pairs(ActiveTree) do
+		if h and h.Parent then
+			h.FillColor = S.GiftTreeCol
+			h.OutlineColor = S.GiftTreeCol
+		end
+	end
+end
+
+local function addGiftESP(inst)
+	if not inst or ActiveGift[inst] then return end
+	local model = inst
+	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+		model = inst.Parent
+	end
+	if not model then return end
+	local adornee = rootAdornee(model) or model
+	local h = Instance.new("Highlight")
+	h.Name = "BZX_GiftHL"
+	h.Adornee = model:IsA("Model") and model or adornee
+	h.FillColor = S.GiftCol
+	h.OutlineColor = S.GiftCol
+	h.FillTransparency = 0.45
+	h.OutlineTransparency = 0
+	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	h.Parent = model:IsA("Model") and model or adornee
+	ActiveGift[inst] = h
+	if S.GiftShowDist and adornee then
+		ensureBillboard(adornee, "GIFT", S.GiftCol)
+	end
+end
+
+local function addTreeESP(inst)
+	if not inst or ActiveTree[inst] then return end
+	local model = inst
+	local adornee = rootAdornee(model) or model
+	local h = Instance.new("Highlight")
+	h.Name = "BZX_TreeHL"
+	h.Adornee = model:IsA("Model") and model or adornee
+	h.FillColor = S.GiftTreeCol
+	h.OutlineColor = S.GiftTreeCol
+	h.FillTransparency = 0.55
+	h.OutlineTransparency = 0
+	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	h.Parent = model:IsA("Model") and model or adornee
+	ActiveTree[inst] = h
+	if S.GiftShowDist and adornee then
+		ensureBillboard(adornee, "TREE", S.GiftTreeCol)
+	end
+end
+
+local lastGiftScan = 0
+local function ScanGifts()
+	if not S.GiftESP and not S.GiftTreeESP then return end
+	if tick() - lastGiftScan < 0.75 then return end
+	lastGiftScan = tick()
+
+	-- prune dead
+	for inst, h in pairs(ActiveGift) do
+		if not inst.Parent or not h or not h.Parent then
+			if h and h.Parent then pcall(function() h:Destroy() end) end
+			ActiveGift[inst] = nil
+		end
+	end
+	for inst, h in pairs(ActiveTree) do
+		if not inst.Parent or not h or not h.Parent then
+			if h and h.Parent then pcall(function() h:Destroy() end) end
+			ActiveTree[inst] = nil
+		end
+	end
+
+	local myPos = nil
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if hrp then myPos = hrp.Position end
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if S.GiftESP and isGiftCandidate(obj) then
+			local key = obj
+			if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
+				key = obj.Parent or obj
+			end
+			if key and not ActiveGift[key] then
+				addGiftESP(key)
+			end
+		end
+		if S.GiftTreeESP and isTreeCandidate(obj) then
+			if not ActiveTree[obj] then
+				addTreeESP(obj)
+			end
+		end
+	end
+
+	-- update distance labels
+	if S.GiftShowDist and myPos then
+		for inst, h in pairs(ActiveGift) do
+			local adornee = rootAdornee(inst)
+			if adornee and adornee:IsA("BasePart") then
+				local bb = adornee:FindFirstChild("BZX_GiftBB")
+				local lab = bb and bb:FindFirstChild("Label")
+				if lab then
+					local d = (adornee.Position - myPos).Magnitude
+					lab.Text = string.format("GIFT  %.0fm", d)
+					lab.TextColor3 = S.GiftCol
+				end
+			end
+		end
+		for inst, h in pairs(ActiveTree) do
+			local adornee = rootAdornee(inst)
+			if adornee and adornee:IsA("BasePart") then
+				local bb = adornee:FindFirstChild("BZX_GiftBB")
+				local lab = bb and bb:FindFirstChild("Label")
+				if lab then
+					local d = (adornee.Position - myPos).Magnitude
+					lab.Text = string.format("TREE  %.0fm", d)
+					lab.TextColor3 = S.GiftTreeCol
+				end
+			end
+		end
+	end
+end
+
 -- ========== MAIN LOOP ==========
 RS.RenderStepped:Connect(function()
 	-- R6 Korblox: re-apply mesh every frame in case the game resets SpecialMesh
@@ -2113,6 +2391,7 @@ RS.RenderStepped:Connect(function()
 
 	UpdateCircle()
 	TryAutoParry()
+	ScanGifts()
 end)
 
 -- Aim lock (frame-rate independent)
