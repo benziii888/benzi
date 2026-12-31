@@ -44,16 +44,19 @@ local S = {
 	AimFOV = 180,
 	AimPart = "Head",
 
-	-- Gift Chams (Christmas presents only)
+	-- Gift / Trap Chams (event-driven, low CPU)
 	GiftChams = false,
 	GiftCol = Color3.fromRGB(255, 60, 60),
 	GiftShowDist = true,
+	TrapChams = false,
+	TrapCol = Color3.fromRGB(255, 140, 0),
+	TrapShowDist = true,
 }
 
 local flying, flyBV, flyBG = false, nil, nil
 local flyVel = Vector3.zero
 local isSkill, lastSkill = false, 0
-local ActiveK, ActiveS, ActiveGift = {}, {}, {}
+local ActiveK, ActiveS, ActiveGift, ActiveTrap = {}, {}, {}, {}
 local ConfigFolder = "BZX_Configs"
 local ConfigNameBox
 local lastCamCF = nil
@@ -857,11 +860,20 @@ local function BuildVisuals()
 	Section("GIFT CHAMS")
 	Toggle("Gift Chams", S.GiftChams, function(v)
 		S.GiftChams = v
-		if not v then ClearGifts() end
+		if v then ScanWorldOnce("gift") else ClearGifts() end
 		Notif(v and "Gift Chams ON" or "Gift Chams OFF")
 	end)
 	ColorPicker("Gift Color", S.GiftCol, function(c) S.GiftCol = c RefreshGiftColors() end)
-	Toggle("Show Distance", S.GiftShowDist, function(v) S.GiftShowDist = v end)
+	Toggle("Gift Distance", S.GiftShowDist, function(v) S.GiftShowDist = v end)
+
+	Section("TRAP CHAMS")
+	Toggle("Trap Chams (Butcher)", S.TrapChams, function(v)
+		S.TrapChams = v
+		if v then ScanWorldOnce("trap") else ClearTraps() end
+		Notif(v and "Trap Chams ON" or "Trap Chams OFF")
+	end)
+	ColorPicker("Trap Color", S.TrapCol, function(c) S.TrapCol = c RefreshTrapColors() end)
+	Toggle("Trap Distance", S.TrapShowDist, function(v) S.TrapShowDist = v end)
 
 	Section("MOVEMENT")
 	Toggle("Speed Hack", S.Speed, function(v) S.Speed = v end)
@@ -1531,6 +1543,7 @@ local function ApplyAll()
 	if not S.KillerChams then ClearK() end
 	if not S.SurvivorChams then ClearS() end
 	if not S.GiftChams then ClearGifts() end
+	if not S.TrapChams then ClearTraps() end
 	if not S.Fly and flying then StopFly() end
 	UIS.MouseIconEnabled = S.Cursor
 	UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
@@ -2006,157 +2019,155 @@ end
 
 
 
--- ---------- Gift Chams (Christmas presents) ----------
--- Strict match only — no generic "box". Targets VD event presents.
 
-local GIFT_STRICT = {
+-- ---------- Gift / Trap Chams (event-driven, no full-map spam) ----------
+-- Full GetDescendants only once when toggle turns ON.
+-- After that: DescendantAdded + slow prune. Distance updates are cheap.
+
+local GIFT_KEYS = {
 	"gift", "present", "kado", "hadiah",
-	"christmasgift", "christmas present", "xmasgift", "xmas present",
-	"eventgift", "event present", "ornamentgift",
-	"giftbox", "presentbox", "gift_box", "present_box",
-	"wrappedgift", "wrapped present",
+	"christmasgift", "xmasgift", "eventgift", "ornamentgift",
+	"giftbox", "presentbox", "gift_box", "present_box", "wrappedgift",
+}
+local TRAP_KEYS = {
+	"trap", "tendon", "tendons", "steeltrap", "steel trap",
+	"beartrap", "bear trap", "snare", "butchertrap", "butcher trap",
+	"jawtrap", "legtrap", "leg trap", "irontrap",
 }
 
-local function lowerName(inst)
+local function lname(inst)
 	return tostring(inst and inst.Name or ""):lower()
 end
 
-local function isStrictGiftName(n)
+local function keyHit(n, keys)
 	if not n or n == "" then return false end
-	-- reject plain crate/storage boxes
-	if n == "box" or n == "crate" or n == "chest" or n == "container" then
-		return false
-	end
-	if n:find("tool", 1, true) or n:find("weapon", 1, true) then return false end
-	for _, k in ipairs(GIFT_STRICT) do
-		if n == k or n:find(k, 1, true) then return true end
+	if n == "box" or n == "crate" or n == "chest" or n == "container" then return false end
+	for i = 1, #keys do
+		if n == keys[i] or n:find(keys[i], 1, true) then return true end
 	end
 	return false
 end
 
-local function hasGiftPrompt(inst)
-	if not inst then return false end
-	for _, d in ipairs(inst:GetDescendants()) do
-		if d:IsA("ProximityPrompt") then
-			local blob = ((d.ObjectText or "") .. " " .. (d.ActionText or "") .. " " .. d.Name):lower()
-			if blob:find("gift", 1, true)
-				or blob:find("present", 1, true)
-				or blob:find("kado", 1, true)
-				or blob:find("pick", 1, true)
-				or blob:find("collect", 1, true)
-				or blob:find("take", 1, true) then
-				return true
-			end
-		end
-	end
-	-- prompt on self
-	if inst:IsA("ProximityPrompt") then
-		local blob = ((inst.ObjectText or "") .. " " .. (inst.ActionText or "") .. " " .. inst.Name):lower()
-		return blob:find("gift", 1, true)
-			or blob:find("present", 1, true)
-			or blob:find("kado", 1, true)
+local function isPlayerOwned(inst)
+	local a = inst
+	while a do
+		if a:IsA("Player") or a:IsA("Backpack") or a:IsA("StarterPack") then return true end
+		if a:IsA("Model") and a:FindFirstChildOfClass("Humanoid") then return true end
+		a = a.Parent
 	end
 	return false
 end
 
--- small decorative present (red/green body + ribbon) sitting on map
-local function looksLikePresentModel(model)
-	if not model or not model:IsA("Model") then return false end
-	local parts = {}
-	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") then
-			parts[#parts + 1] = p
-		end
-	end
-	if #parts == 0 or #parts > 24 then return false end
-	-- bounding size roughly gift-sized
-	local ok, cf, size = pcall(function() return model:GetBoundingBox() end)
-	if not ok or not size then return false end
-	local mx = math.max(size.X, size.Y, size.Z)
-	local mn = math.min(size.X, size.Y, size.Z)
-	if mx > 6 or mn < 0.05 then return false end
-	if size.Y > 4 then return false end
-	-- has interact
-	if hasGiftPrompt(model) then return true end
-	-- name already checked by caller; color hint (red/green dominant)
-	local redish, greenish = 0, 0
-	for _, p in ipairs(parts) do
-		local c = p.Color
-		if c.R > 0.55 and c.G < 0.45 and c.B < 0.45 then redish = redish + 1 end
-		if c.G > 0.45 and c.R < 0.45 and c.B < 0.45 then greenish = greenish + 1 end
-	end
-	return (redish + greenish) >= 1 and #parts <= 16
-end
-
-local function resolveGiftRoot(inst)
+local function rootOf(inst)
 	if not inst then return nil end
 	if inst:IsA("Model") then return inst end
 	if inst:IsA("BasePart") then
-		local m = inst:FindFirstAncestorOfClass("Model")
-		return m or inst
+		return inst:FindFirstAncestorOfClass("Model") or inst
 	end
-	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter") then
 		local p = inst.Parent
-		if p then
-			if p:IsA("Model") then return p end
-			local m = p:FindFirstAncestorOfClass("Model")
-			return m or p
-		end
+		if not p then return nil end
+		return p:IsA("Model") and p or (p:FindFirstAncestorOfClass("Model") or p)
 	end
-	local m = inst:FindFirstAncestorOfClass("Model")
-	return m or inst
+	return inst:FindFirstAncestorOfClass("Model") or inst
 end
 
-local function rootPart(root)
+local function partOf(root)
 	if not root then return nil end
 	if root:IsA("BasePart") then return root end
 	if root:IsA("Model") then
 		return root.PrimaryPart
 			or root:FindFirstChild("Handle")
-			or root:FindFirstChildWhichIsA("BasePart", true)
+			or root:FindFirstChildWhichIsA("BasePart")
 	end
-	return root:FindFirstChildWhichIsA("BasePart", true)
+	return root:FindFirstChildWhichIsA("BasePart")
 end
 
-local function ensureGiftBillboard(parent, col)
-	local bb = parent:FindFirstChild("BZX_GiftBB")
-	if not bb then
-		bb = Instance.new("BillboardGui")
-		bb.Name = "BZX_GiftBB"
-		bb.Size = UDim2.new(0, 110, 0, 32)
-		bb.StudsOffset = Vector3.new(0, 2.2, 0)
-		bb.AlwaysOnTop = true
-		bb.MaxDistance = 500
-		bb.Parent = parent
-		local lab = Instance.new("TextLabel")
-		lab.Name = "Label"
-		lab.Size = UDim2.new(1, 0, 1, 0)
-		lab.BackgroundTransparency = 1
-		lab.Text = "GIFT"
-		lab.TextColor3 = col
-		lab.TextStrokeTransparency = 0.35
-		lab.TextStrokeColor3 = Color3.new(0, 0, 0)
-		lab.TextSize = 14
-		lab.Font = Enum.Font.GothamBold
-		lab.Parent = bb
+local function promptBlob(prompt)
+	return ((prompt.ObjectText or "") .. " " .. (prompt.ActionText or "") .. " " .. prompt.Name):lower()
+end
+
+local function classify(inst)
+	-- returns "gift" | "trap" | nil
+	if not inst or not inst.Parent then return nil end
+	if isPlayerOwned(inst) then return nil end
+
+	local n = lname(inst)
+
+	if inst:IsA("ProximityPrompt") then
+		local blob = promptBlob(inst)
+		if keyHit(blob, GIFT_KEYS) or blob:find("pick", 1, true) or blob:find("collect", 1, true) then
+			local r = rootOf(inst)
+			if r and keyHit(lname(r), GIFT_KEYS) then return "gift" end
+			if keyHit(blob, GIFT_KEYS) then return "gift" end
+		end
+		if keyHit(blob, TRAP_KEYS) or blob:find("disarm", 1, true) then
+			return "trap"
+		end
+		-- parent name decides
+		local r = rootOf(inst)
+		if r then
+			local rn = lname(r)
+			if keyHit(rn, GIFT_KEYS) then return "gift" end
+			if keyHit(rn, TRAP_KEYS) then return "trap" end
+		end
+		return nil
 	end
+
+	if inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder") then
+		if keyHit(n, GIFT_KEYS) then return "gift" end
+		if keyHit(n, TRAP_KEYS) then return "trap" end
+	end
+	return nil
+end
+
+local function makeBillboard(parent, tag, col)
+	local bb = parent:FindFirstChild("BZX_ESP_BB")
+	if bb then return bb end
+	bb = Instance.new("BillboardGui")
+	bb.Name = "BZX_ESP_BB"
+	bb.Size = UDim2.new(0, 100, 0, 28)
+	bb.StudsOffset = Vector3.new(0, 2.0, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 450
+	bb.Parent = parent
+	local lab = Instance.new("TextLabel")
+	lab.Name = "Label"
+	lab.Size = UDim2.new(1, 0, 1, 0)
+	lab.BackgroundTransparency = 1
+	lab.Text = tag
+	lab.TextColor3 = col
+	lab.TextStrokeTransparency = 0.35
+	lab.TextStrokeColor3 = Color3.new(0, 0, 0)
+	lab.TextSize = 13
+	lab.Font = Enum.Font.GothamBold
+	lab.Parent = bb
 	return bb
 end
 
-function ClearGifts()
-	for inst, h in pairs(ActiveGift) do
-		if h and h.Parent then pcall(function() h:Destroy() end) end
-		local rp = rootPart(inst)
-		if rp then
-			local bb = rp:FindFirstChild("BZX_GiftBB")
-			if bb then pcall(function() bb:Destroy() end) end
-		end
-		if inst and inst.Parent then
-			local bb2 = inst:FindFirstChild("BZX_GiftBB")
-			if bb2 then pcall(function() bb2:Destroy() end) end
-		end
+local function destroyESP(map, inst)
+	local h = map[inst]
+	if h and h.Parent then pcall(function() h:Destroy() end) end
+	map[inst] = nil
+	local rp = partOf(inst)
+	if rp then
+		local bb = rp:FindFirstChild("BZX_ESP_BB")
+		if bb then pcall(function() bb:Destroy() end) end
 	end
+	if inst and inst.Parent then
+		local bb2 = inst:FindFirstChild("BZX_ESP_BB")
+		if bb2 then pcall(function() bb2:Destroy() end) end
+	end
+end
+
+function ClearGifts()
+	for inst in pairs(ActiveGift) do destroyESP(ActiveGift, inst) end
 	table.clear(ActiveGift)
+end
+
+function ClearTraps()
+	for inst in pairs(ActiveTrap) do destroyESP(ActiveTrap, inst) end
+	table.clear(ActiveTrap)
 end
 
 function RefreshGiftColors()
@@ -2165,117 +2176,135 @@ function RefreshGiftColors()
 			h.FillColor = S.GiftCol
 			h.OutlineColor = S.GiftCol
 		end
-		local rp = rootPart(inst)
-		local bb = rp and rp:FindFirstChild("BZX_GiftBB")
-		local lab = bb and bb:FindFirstChild("Label")
+		local rp = partOf(inst)
+		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
 		if lab then lab.TextColor3 = S.GiftCol end
 	end
 end
 
-local function addGiftChams(root)
-	if not root or ActiveGift[root] then return end
-	local adornee = root:IsA("Model") and root or rootPart(root) or root
+function RefreshTrapColors()
+	for inst, h in pairs(ActiveTrap) do
+		if h and h.Parent then
+			h.FillColor = S.TrapCol
+			h.OutlineColor = S.TrapCol
+		end
+		local rp = partOf(inst)
+		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
+		if lab then lab.TextColor3 = S.TrapCol end
+	end
+end
+
+local function addHL(map, root, col, tag, showDist)
+	if not root or map[root] then return end
+	if isPlayerOwned(root) then return end
+	local adornee = root:IsA("Model") and root or partOf(root) or root
 	local h = Instance.new("Highlight")
-	h.Name = "BZX_GiftHL"
+	h.Name = "BZX_ESP_HL"
 	h.Adornee = adornee
-	h.FillColor = S.GiftCol
-	h.OutlineColor = S.GiftCol
-	h.FillTransparency = 0.4
+	h.FillColor = col
+	h.OutlineColor = col
+	h.FillTransparency = 0.42
 	h.OutlineTransparency = 0
 	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	h.Parent = root:IsA("Model") and root or (rootPart(root) and rootPart(root).Parent) or root
-	ActiveGift[root] = h
-	if S.GiftShowDist then
-		local rp = rootPart(root)
-		if rp then ensureGiftBillboard(rp, S.GiftCol) end
+	local parent = root:IsA("Model") and root or (partOf(root) and partOf(root).Parent) or root
+	h.Parent = parent
+	map[root] = h
+	if showDist then
+		local rp = partOf(root)
+		if rp then makeBillboard(rp, tag, col) end
 	end
 end
 
-local function isGiftTarget(inst)
-	local n = lowerName(inst)
-	if isStrictGiftName(n) then
-		-- model/part with gift name
-		if inst:IsA("Model") or inst:IsA("BasePart") then
-			return true
-		end
+local function tryAdd(inst)
+	local kind = classify(inst)
+	if not kind then return end
+	local root = rootOf(inst)
+	if not root then return end
+	if kind == "gift" and S.GiftChams then
+		addHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist)
+	elseif kind == "trap" and S.TrapChams then
+		addHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist)
 	end
-	-- ProximityPrompt under a gift-sized model
-	if inst:IsA("ProximityPrompt") then
-		local root = resolveGiftRoot(inst)
-		if not root then return false end
-		local rn = lowerName(root)
-		if isStrictGiftName(rn) then return true end
-		if looksLikePresentModel(root) then return true end
-		-- prompt text itself mentions gift
-		local blob = ((inst.ObjectText or "") .. " " .. (inst.ActionText or "")):lower()
-		if blob:find("gift", 1, true) or blob:find("present", 1, true) or blob:find("kado", 1, true) then
-			return true
-		end
-	end
-	-- Model that looks like a present + has prompt
-	if inst:IsA("Model") and looksLikePresentModel(inst) and hasGiftPrompt(inst) then
-		return true
-	end
-	return false
 end
 
-local lastGiftScan = 0
-local function ScanGifts()
-	if not S.GiftChams then
-		if next(ActiveGift) then ClearGifts() end
-		return
-	end
-	if tick() - lastGiftScan < 0.6 then return end
-	lastGiftScan = tick()
+-- one-shot full scan (only when toggle ON)
+function ScanWorldOnce(filter)
+	-- filter: "gift" | "trap" | nil (both if enabled)
+	local doGift = (filter == "gift" or filter == nil) and S.GiftChams
+	local doTrap = (filter == "trap" or filter == nil) and S.TrapChams
+	if not doGift and not doTrap then return end
 
-	for inst, h in pairs(ActiveGift) do
-		if not inst or not inst.Parent or not h or not h.Parent then
-			if h and h.Parent then pcall(function() h:Destroy() end) end
-			ActiveGift[inst] = nil
+	local list = workspace:GetDescendants()
+	for i = 1, #list do
+		local obj = list[i]
+		local kind = classify(obj)
+		if kind == "gift" and doGift then
+			local root = rootOf(obj)
+			if root then addHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist) end
+		elseif kind == "trap" and doTrap then
+			local root = rootOf(obj)
+			if root then addHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist) end
 		end
 	end
+end
 
+-- live tracking: only new instances, never full rescan
+local function onDescendant(obj)
+	if not S.GiftChams and not S.TrapChams then return end
+	tryAdd(obj)
+end
+
+workspace.DescendantAdded:Connect(function(obj)
+	-- defer one frame so Parent/Name settle
+	task.defer(onDescendant, obj)
+end)
+
+-- slow prune + distance text (cheap, no GetDescendants)
+local lastPrune = 0
+local function UpdateESPLight()
+	if not S.GiftChams and not S.TrapChams then return end
+	local now = tick()
 	local myPos = nil
 	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 	if hrp then myPos = hrp.Position end
 
-	local seen = {}
-	for _, obj in ipairs(workspace:GetDescendants()) do
-		if isGiftTarget(obj) then
-			local root = resolveGiftRoot(obj)
-			if root and not seen[root] and not ActiveGift[root] then
-				-- skip player characters / tools in backpack
-				if not root:FindFirstChildOfClass("Humanoid") then
-					local anc = root
-					local skip = false
-					while anc do
-						if anc:IsA("Player") or anc:IsA("Backpack") or anc:IsA("StarterPack") then
-							skip = true
-							break
-						end
-						anc = anc.Parent
-					end
-					if not skip then
-						seen[root] = true
-						addGiftChams(root)
-					end
-				end
-			elseif root then
-				seen[root] = true
+	if now - lastPrune >= 1.25 then
+		lastPrune = now
+		for inst, h in pairs(ActiveGift) do
+			if not inst.Parent or not h or not h.Parent then
+				destroyESP(ActiveGift, inst)
+			end
+		end
+		for inst, h in pairs(ActiveTrap) do
+			if not inst.Parent or not h or not h.Parent then
+				destroyESP(ActiveTrap, inst)
 			end
 		end
 	end
 
-	if S.GiftShowDist and myPos then
+	if not myPos then return end
+	if S.GiftChams and S.GiftShowDist then
 		for inst, h in pairs(ActiveGift) do
-			local rp = rootPart(inst)
-			if rp and rp:IsA("BasePart") then
-				local bb = rp:FindFirstChild("BZX_GiftBB")
+			local rp = partOf(inst)
+			if rp then
+				local bb = rp:FindFirstChild("BZX_ESP_BB")
 				local lab = bb and bb:FindFirstChild("Label")
 				if lab then
-					local d = (rp.Position - myPos).Magnitude
-					lab.Text = string.format("GIFT  %.0fm", d)
+					lab.Text = string.format("GIFT  %.0fm", (rp.Position - myPos).Magnitude)
 					lab.TextColor3 = S.GiftCol
+				end
+			end
+		end
+	end
+	if S.TrapChams and S.TrapShowDist then
+		for inst, h in pairs(ActiveTrap) do
+			local rp = partOf(inst)
+			if rp then
+				local bb = rp:FindFirstChild("BZX_ESP_BB")
+				local lab = bb and bb:FindFirstChild("Label")
+				if lab then
+					lab.Text = string.format("TRAP  %.0fm", (rp.Position - myPos).Magnitude)
+					lab.TextColor3 = S.TrapCol
 				end
 			end
 		end
@@ -2406,7 +2435,7 @@ RS.RenderStepped:Connect(function()
 
 	UpdateCircle()
 	TryAutoParry()
-	ScanGifts()
+	UpdateESPLight()
 end)
 
 -- Aim lock (frame-rate independent)
