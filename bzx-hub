@@ -959,12 +959,6 @@ local function BuildSurvivor()
 	Toggle("Circle", S.Circle, function(v) S.Circle = v end)
 	Slider("Circle Size", 1, 10, S.CircleSize, function(v) S.CircleSize = v end)
 
-	Section("CHAMS")
-	Toggle("Survivor Chams", S.SurvivorChams, function(v)
-		S.SurvivorChams = v
-		if not v then ClearS() end
-	end)
-
 	Section("DUMPER")
 	Btn("Dump Combat (Killer/Swing/Remotes)", function()
 		local text = RunCombatDump()
@@ -1083,18 +1077,76 @@ end
 local function BuildAccessories()
 	Clear()
 	Section("LIMITED / EFFECT")
+
+	-- items matched to your screenshots + classic effect limiteds
 	local list = {
-		{name = "Frozen Horns (Frigid)", id = 74891470},
-		{name = "Fiery Horns (Netherworld)", id = 215718515},
-		{name = "Sparkle Time Valkyrie", id = 1180433861},
-		{name = "Dusekkar", id = 1474657},
-		{name = "Crown of Roses", id = 17449820},
-		{name = "Dominus Infernus", id = 31101391},
-		{name = "Eerie Pumpkin Head", id = 1158416},
-		{name = "Frozen Horns Eternal", id = 18300127474},
+		{name = "8-Bit Golden Horns", id = 105655471579228, tip = "pixel gold + aura"},
+		{name = "Fiery Horns (Netherworld)", id = 215718515, tip = "fire horns"},
+		{name = "Frozen Horns (Frigid)", id = 74891470, tip = "ice horns"},
+		{name = "Fall Fairy", id = 128217885, tip = "orange fairy"},
+		{name = "St Patrick Fairy", id = 226189871, tip = "green fairy hat"},
+		{name = "Winter Fairy", id = 141742418, tip = "ice fairy"},
+		{name = "Spring Fairy", id = 150381051, tip = "spring fairy"},
+		{name = "Sparkle Time Valkyrie", id = 1180433861, tip = "valk"},
+		{name = "Dusekkar", id = 1474657, tip = "pumpkin"},
+		{name = "Fiery Horns UGC", id = 17885082773, tip = "fire ugc"},
 	}
+
 	for _, item in ipairs(list) do
-		Btn(item.name, function()
+		local row = Instance.new("Frame")
+		row.Name = item.name
+		row.Size = UDim2.new(1, -6, 0, 64)
+		row.BackgroundColor3 = T.Row
+		row.BackgroundTransparency = T.RowT
+		row.BorderSizePixel = 0
+		row.Parent = Content
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+		local thumb = Instance.new("ImageLabel")
+		thumb.Size = UDim2.new(0, 52, 0, 52)
+		thumb.Position = UDim2.new(0, 6, 0.5, -26)
+		thumb.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
+		thumb.BorderSizePixel = 0
+		thumb.ScaleType = Enum.ScaleType.Fit
+		thumb.Image = "rbxthumb://type=Asset&id=" .. tostring(item.id) .. "&w=150&h=150"
+		thumb.Parent = row
+		Instance.new("UICorner", thumb).CornerRadius = UDim.new(0, 6)
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, -140, 0, 22)
+		title.Position = UDim2.new(0, 66, 0, 10)
+		title.BackgroundTransparency = 1
+		title.Text = item.name
+		title.TextColor3 = T.Text
+		title.TextSize = 13
+		title.Font = Enum.Font.GothamMedium
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.Parent = row
+
+		local sub = Instance.new("TextLabel")
+		sub.Size = UDim2.new(1, -140, 0, 18)
+		sub.Position = UDim2.new(0, 66, 0, 32)
+		sub.BackgroundTransparency = 1
+		sub.Text = tostring(item.id) .. "  ·  " .. (item.tip or "")
+		sub.TextColor3 = T.SubText
+		sub.TextSize = 11
+		sub.Font = Enum.Font.Gotham
+		sub.TextXAlignment = Enum.TextXAlignment.Left
+		sub.Parent = row
+
+		local wear = Instance.new("TextButton")
+		wear.Size = UDim2.new(0, 56, 0, 28)
+		wear.Position = UDim2.new(1, -64, 0.5, -14)
+		wear.BackgroundColor3 = T.Accent
+		wear.Text = "Wear"
+		wear.TextColor3 = Color3.fromRGB(20, 20, 22)
+		wear.TextSize = 12
+		wear.Font = Enum.Font.GothamBold
+		wear.AutoButtonColor = false
+		wear.BorderSizePixel = 0
+		wear.Parent = row
+		Instance.new("UICorner", wear).CornerRadius = UDim.new(0, 6)
+		wear.MouseButton1Click:Connect(function()
 			task.spawn(function()
 				local ok, err = pcall(function()
 					WearAccessory(item.id, item.name)
@@ -1103,7 +1155,7 @@ local function BuildAccessories()
 					Notif("Worn: " .. item.name)
 				else
 					warn("[BZX] Wear:", err)
-					Notif("Gagal wear")
+					Notif("Gagal: " .. tostring(err):sub(1, 40))
 				end
 			end)
 		end)
@@ -1138,7 +1190,7 @@ local function BuildAccessories()
 			local ok, err = pcall(function()
 				WearAccessory(id, tostring(id))
 			end)
-			Notif(ok and ("Worn " .. id) or "Gagal wear")
+			Notif(ok and ("Worn " .. id) or ("Gagal: " .. tostring(err):sub(1, 32)))
 			if not ok then warn("[BZX] Wear:", err) end
 		end)
 	end)
@@ -2622,62 +2674,188 @@ end
 local WornAccessories = {}
 
 function CopyAvatarFromUserId(userId)
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum then
-		Notif("No character")
+	userId = tonumber(userId)
+	if not userId then error("bad userId") end
+	local char = LP.Character or LP.CharacterAdded:Wait()
+	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+	if not hum then error("no humanoid") end
+
+	local desc
+	local ok, err = pcall(function()
+		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+	end)
+	if not ok or not desc then
+		error("GetHumanoidDescription failed: " .. tostring(err))
+	end
+
+	-- method 1: ApplyDescription
+	local applied = pcall(function()
+		hum:ApplyDescription(desc)
+	end)
+	if applied then
+		Notif("Avatar applied")
 		return
 	end
-	local desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
-	hum:ApplyDescription(desc)
-	Notif("Avatar applied")
+
+	-- method 2: ApplyDescriptionReset if present
+	pcall(function()
+		hum:ApplyDescriptionReset(desc)
+	end)
+
+	-- method 3: load appearance via Player (visual)
+	pcall(function()
+		LP.CharacterAppearanceId = userId
+	end)
+
+	-- method 4: wear each accessory id from description slots
+	local slots = {
+		desc.HatAccessory,
+		desc.HairAccessory,
+		desc.FaceAccessory,
+		desc.NeckAccessory,
+		desc.ShoulderAccessory,
+		desc.FrontAccessory,
+		desc.BackAccessory,
+		desc.WaistAccessory,
+	}
+	for _, csv in ipairs(slots) do
+		if type(csv) == "string" and csv ~= "" then
+			for id in string.gmatch(csv, "%d+") do
+				pcall(function() WearAccessory(tonumber(id), id) end)
+			end
+		end
+	end
+	Notif("Avatar attempted")
 end
 
 function CopyAvatarFromName(userName)
 	userName = tostring(userName):gsub("^%s+", ""):gsub("%s+$", "")
-	local userId = Players:GetUserIdFromNameAsync(userName)
+	if userName == "" then error("empty name") end
+	local userId
+	local ok, err = pcall(function()
+		userId = Players:GetUserIdFromNameAsync(userName)
+	end)
+	if not ok or not userId then
+		error("user not found: " .. tostring(err))
+	end
 	CopyAvatarFromUserId(userId)
 end
 
-function WearAccessory(assetId, label)
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum then error("no character") end
+local function loadAssetModel(assetId)
+	assetId = tonumber(assetId)
+	if not assetId then return nil end
 
+	-- 1) InsertService
 	local model
 	local ok = pcall(function()
 		model = game:GetService("InsertService"):LoadAsset(assetId)
 	end)
-	if not ok or not model then
-		-- fallback GetObjects if available
-		if getobjects or GetObjects then
-			local fn = getobjects or GetObjects
-			local objs = fn("rbxassetid://" .. tostring(assetId))
-			model = objs and objs[1]
-		end
-	end
-	if not model then error("load failed " .. tostring(assetId)) end
+	if ok and model then return model end
 
-	local acc = model:FindFirstChildOfClass("Accessory") or model:FindFirstChildWhichIsA("Accoutrement")
-	if not acc then
-		-- wrap first BasePart handle as accessory-like
-		for _, d in ipairs(model:GetDescendants()) do
-			if d:IsA("Accessory") then acc = d break end
+	-- 2) getobjects / GetObjects (executors)
+	local fn = rawget(getfenv and getfenv() or {}, "getobjects")
+		or rawget(_G, "getobjects")
+		or rawget(_G, "GetObjects")
+		or (getobjects)
+		or (GetObjects)
+	if fn then
+		local ok2, objs = pcall(fn, "rbxassetid://" .. tostring(assetId))
+		if ok2 and type(objs) == "table" and objs[1] then
+			return objs[1]
 		end
 	end
-	if not acc then
+
+	-- 3) game:GetObjects if exists
+	if typeof(game.GetObjects) == "function" then
+		local ok3, objs = pcall(function()
+			return game:GetObjects("rbxassetid://" .. tostring(assetId))
+		end)
+		if ok3 and type(objs) == "table" and objs[1] then
+			return objs[1]
+		end
+	end
+
+	return nil
+end
+
+local function findAccessoryIn(model)
+	if not model then return nil end
+	if model:IsA("Accessory") or model:IsA("Accoutrement") then return model end
+	local a = model:FindFirstChildOfClass("Accessory") or model:FindFirstChildWhichIsA("Accoutrement", true)
+	if a then return a end
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("Accessory") or d:IsA("Hat") or d:IsA("Accoutrement") then
+			return d
+		end
+	end
+	return nil
+end
+
+function WearAccessory(assetId, label)
+	assetId = tonumber(assetId)
+	if not assetId then error("bad assetId") end
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then error("no character") end
+
+	-- method A: HumanoidDescription slot append (most reliable local visual)
+	local slotApplied = false
+	pcall(function()
+		local desc = hum:GetAppliedDescription()
+		-- try hat first, then shoulder, back
+		local function append(field)
+			local cur = desc[field]
+			if type(cur) ~= "string" then cur = "" end
+			if cur:find(tostring(assetId), 1, true) then return true end
+			desc[field] = (cur == "" or cur == "0") and tostring(assetId) or (cur .. "," .. tostring(assetId))
+			return true
+		end
+		-- limiteds in screenshots are mostly Hat or Shoulder
+		append("HatAccessory")
+		append("ShoulderAccessory")
+		append("BackAccessory")
+		append("HairAccessory")
+		append("FaceAccessory")
+		append("NeckAccessory")
+		append("FrontAccessory")
+		append("WaistAccessory")
+		hum:ApplyDescription(desc)
+		slotApplied = true
+	end)
+
+	-- method B: load asset model and parent accessory
+	local model = loadAssetModel(assetId)
+	local acc = findAccessoryIn(model)
+	if acc then
+		acc = acc:Clone()
+		acc.Name = "BZX_Acc_" .. tostring(assetId)
+		-- destroy original container if different
+		pcall(function()
+			hum:AddAccessory(acc)
+		end)
+		if not acc.Parent then
+			acc.Parent = char
+		end
+		WornAccessories[#WornAccessories + 1] = acc
+		if model and model.Parent == nil then
+			pcall(function() model:Destroy() end)
+		elseif model and model ~= acc then
+			pcall(function() model:Destroy() end)
+		end
+		return
+	end
+
+	if model then
 		model.Name = "BZX_Acc_" .. tostring(assetId)
 		model.Parent = char
 		WornAccessories[#WornAccessories + 1] = model
 		return
 	end
-	acc.Name = "BZX_Acc_" .. tostring(assetId)
-	acc.Parent = char
-	pcall(function() hum:AddAccessory(acc) end)
-	WornAccessories[#WornAccessories + 1] = acc
-	if model ~= acc and model.Parent == nil then
-		pcall(function() model:Destroy() end)
+
+	if slotApplied then
+		return -- description path alone may be enough
 	end
+	error("load failed " .. tostring(assetId))
 end
 
 function ClearWornAccessories()
@@ -2688,11 +2866,12 @@ function ClearWornAccessories()
 	local char = LP.Character
 	if char then
 		for _, ch in ipairs(char:GetChildren()) do
-			if typeof(ch.Name) == "string" and ch.Name:find("BZX_Acc_", 1, true) == 1 then
+			if typeof(ch.Name) == "string" and ch.Name:sub(1, 8) == "BZX_Acc_" then
 				pcall(function() ch:Destroy() end)
 			end
 		end
 	end
+	-- also strip description extras we can't easily track — user can reset avatar
 end
 
 -- ========== MAIN LOOP ==========
@@ -2991,6 +3170,11 @@ UIS.InputBegan:Connect(function(i, p)
 		UIS.MouseIconEnabled = S.Cursor
 		UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 		Notif(S.Cursor and "Cursor ON" or "Cursor OFF")
+	end
+	if i.KeyCode == Enum.KeyCode.L then
+		S.SurvivorChams = not S.SurvivorChams
+		if not S.SurvivorChams then ClearS() end
+		Notif(S.SurvivorChams and "Survivor Chams ON" or "Survivor Chams OFF")
 	end
 	-- N: toggle Auto Skill Check
 	if i.KeyCode == Enum.KeyCode.N then
