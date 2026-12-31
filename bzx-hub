@@ -2676,8 +2676,14 @@ local WornAccessories = {}
 function CopyAvatarFromUserId(userId)
 	userId = tonumber(userId)
 	if not userId then error("bad userId") end
-	local char = LP.Character or LP.CharacterAdded:Wait()
-	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+	local char = LP.Character
+	if not char then
+		char = LP.CharacterAdded:Wait()
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		hum = char:WaitForChild("Humanoid", 5)
+	end
 	if not hum then error("no humanoid") end
 
 	local desc
@@ -2685,10 +2691,12 @@ function CopyAvatarFromUserId(userId)
 		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
 	end)
 	if not ok or not desc then
-		error("GetHumanoidDescription failed: " .. tostring(err))
+		error("description fetch failed: " .. tostring(err))
 	end
 
-	-- method 1: ApplyDescription
+	-- clear existing BZX accessories first
+	pcall(ClearWornAccessories)
+
 	local applied = pcall(function()
 		hum:ApplyDescription(desc)
 	end)
@@ -2697,35 +2705,44 @@ function CopyAvatarFromUserId(userId)
 		return
 	end
 
-	-- method 2: ApplyDescriptionReset if present
+	applied = pcall(function()
+		if hum.ApplyDescriptionReset then
+			hum:ApplyDescriptionReset(desc)
+		end
+	end)
+	if applied then
+		Notif("Avatar applied")
+		return
+	end
+
+	-- manual: body colors / scales + accessories
 	pcall(function()
-		hum:ApplyDescriptionReset(desc)
+		local bc = char:FindFirstChildOfClass("BodyColors")
+		if bc then
+			bc.HeadColor3 = desc.HeadColor
+			bc.TorsoColor3 = desc.TorsoColor
+			bc.LeftArmColor3 = desc.LeftArmColor
+			bc.RightArmColor3 = desc.RightArmColor
+			bc.LeftLegColor3 = desc.LeftLegColor
+			bc.RightLegColor3 = desc.RightLegColor
+		end
 	end)
 
-	-- method 3: load appearance via Player (visual)
-	pcall(function()
-		LP.CharacterAppearanceId = userId
-	end)
-
-	-- method 4: wear each accessory id from description slots
 	local slots = {
-		desc.HatAccessory,
-		desc.HairAccessory,
-		desc.FaceAccessory,
-		desc.NeckAccessory,
-		desc.ShoulderAccessory,
-		desc.FrontAccessory,
-		desc.BackAccessory,
-		desc.WaistAccessory,
+		desc.HatAccessory, desc.HairAccessory, desc.FaceAccessory,
+		desc.NeckAccessory, desc.ShoulderAccessory, desc.FrontAccessory,
+		desc.BackAccessory, desc.WaistAccessory,
 	}
+	local n = 0
 	for _, csv in ipairs(slots) do
 		if type(csv) == "string" and csv ~= "" then
 			for id in string.gmatch(csv, "%d+") do
-				pcall(function() WearAccessory(tonumber(id), id) end)
+				local okw = pcall(function() WearAccessory(tonumber(id), id) end)
+				if okw then n = n + 1 end
 			end
 		end
 	end
-	Notif("Avatar attempted")
+	Notif(string.format("Avatar parts: %d", n))
 end
 
 function CopyAvatarFromName(userName)
@@ -2752,27 +2769,34 @@ local function loadAssetModel(assetId)
 	end)
 	if ok and model then return model end
 
-	-- 2) getobjects / GetObjects (executors)
-	local fn = rawget(getfenv and getfenv() or {}, "getobjects")
-		or rawget(_G, "getobjects")
-		or rawget(_G, "GetObjects")
-		or (getobjects)
-		or (GetObjects)
-	if fn then
+	-- 2) executor getobjects (safe lookup only)
+	local fn = nil
+	pcall(function()
+		fn = rawget(_G, "getobjects") or rawget(_G, "GetObjects")
+	end)
+	if type(fn) ~= "function" then
+		pcall(function()
+			local env = getfenv and getfenv() or nil
+			if type(env) == "table" then
+				fn = rawget(env, "getobjects") or rawget(env, "GetObjects")
+			end
+		end)
+	end
+	if type(fn) == "function" then
 		local ok2, objs = pcall(fn, "rbxassetid://" .. tostring(assetId))
 		if ok2 and type(objs) == "table" and objs[1] then
 			return objs[1]
 		end
 	end
 
-	-- 3) game:GetObjects if exists
-	if typeof(game.GetObjects) == "function" then
-		local ok3, objs = pcall(function()
+	-- 3) game:GetObjects if present
+	local ok3, objs = pcall(function()
+		if typeof(game.GetObjects) == "function" then
 			return game:GetObjects("rbxassetid://" .. tostring(assetId))
-		end)
-		if ok3 and type(objs) == "table" and objs[1] then
-			return objs[1]
 		end
+	end)
+	if ok3 and type(objs) == "table" and objs[1] then
+		return objs[1]
 	end
 
 	return nil
@@ -2798,64 +2822,63 @@ function WearAccessory(assetId, label)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum then error("no character") end
 
-	-- method A: HumanoidDescription slot append (most reliable local visual)
-	local slotApplied = false
-	pcall(function()
-		local desc = hum:GetAppliedDescription()
-		-- try hat first, then shoulder, back
-		local function append(field)
-			local cur = desc[field]
-			if type(cur) ~= "string" then cur = "" end
-			if cur:find(tostring(assetId), 1, true) then return true end
-			desc[field] = (cur == "" or cur == "0") and tostring(assetId) or (cur .. "," .. tostring(assetId))
-			return true
-		end
-		-- limiteds in screenshots are mostly Hat or Shoulder
-		append("HatAccessory")
-		append("ShoulderAccessory")
-		append("BackAccessory")
-		append("HairAccessory")
-		append("FaceAccessory")
-		append("NeckAccessory")
-		append("FrontAccessory")
-		append("WaistAccessory")
-		hum:ApplyDescription(desc)
-		slotApplied = true
-	end)
-
-	-- method B: load asset model and parent accessory
 	local model = loadAssetModel(assetId)
 	local acc = findAccessoryIn(model)
 	if acc then
-		acc = acc:Clone()
-		acc.Name = "BZX_Acc_" .. tostring(assetId)
-		-- destroy original container if different
-		pcall(function()
-			hum:AddAccessory(acc)
+		local clone = acc:Clone()
+		clone.Name = "BZX_Acc_" .. tostring(assetId)
+		local okAdd = pcall(function()
+			hum:AddAccessory(clone)
 		end)
-		if not acc.Parent then
-			acc.Parent = char
+		if not okAdd or not clone.Parent then
+			clone.Parent = char
+			-- try weld to head
+			local handle = clone:FindFirstChild("Handle")
+			local head = char:FindFirstChild("Head")
+			if handle and head and handle:IsA("BasePart") then
+				pcall(function()
+					handle.Anchored = false
+					handle.CanCollide = false
+					local w = Instance.new("Weld")
+					w.Part0 = head
+					w.Part1 = handle
+					w.C0 = CFrame.new(0, 0.5, 0)
+					w.Parent = handle
+				end)
+			end
 		end
-		WornAccessories[#WornAccessories + 1] = acc
-		if model and model.Parent == nil then
-			pcall(function() model:Destroy() end)
-		elseif model and model ~= acc then
-			pcall(function() model:Destroy() end)
-		end
+		WornAccessories[#WornAccessories + 1] = clone
+		if model then pcall(function() model:Destroy() end) end
 		return
 	end
 
 	if model then
+		-- parent whole model under character
 		model.Name = "BZX_Acc_" .. tostring(assetId)
 		model.Parent = char
 		WornAccessories[#WornAccessories + 1] = model
 		return
 	end
 
-	if slotApplied then
-		return -- description path alone may be enough
-	end
-	error("load failed " .. tostring(assetId))
+	-- HumanoidDescription fallback (works when LoadAsset blocked)
+	local okDesc, errDesc = pcall(function()
+		local desc = hum:GetAppliedDescription()
+		local fields = {
+			"HatAccessory", "HairAccessory", "FaceAccessory",
+			"NeckAccessory", "ShoulderAccessory", "FrontAccessory",
+			"BackAccessory", "WaistAccessory",
+		}
+		for _, field in ipairs(fields) do
+			local cur = desc[field]
+			if type(cur) ~= "string" then cur = "" end
+			if not cur:find(tostring(assetId), 1, true) then
+				desc[field] = (cur == "" or cur == "0") and tostring(assetId) or (cur .. "," .. tostring(assetId))
+			end
+		end
+		hum:ApplyDescription(desc)
+	end)
+	if okDesc then return end
+	error("load failed " .. tostring(assetId) .. " / " .. tostring(errDesc))
 end
 
 function ClearWornAccessories()
@@ -2872,6 +2895,270 @@ function ClearWornAccessories()
 		end
 	end
 	-- also strip description extras we can't easily track — user can reset avatar
+end
+
+
+-- ---------- Gift / Trap Chams (event-driven) ----------
+local GIFT_KEYS = {
+	"gift", "present", "kado", "hadiah",
+	"christmasgift", "xmasgift", "eventgift", "ornamentgift",
+	"giftbox", "presentbox", "gift_box", "present_box", "wrappedgift",
+}
+local TRAP_KEYS = {
+	"trap", "tendon", "tendons", "steeltrap", "steel trap",
+	"beartrap", "bear trap", "snare", "butchertrap", "butcher trap",
+	"jawtrap", "legtrap", "leg trap", "irontrap",
+}
+
+local function elname(inst)
+	return tostring(inst and inst.Name or ""):lower()
+end
+
+local function ekeyHit(n, keys)
+	if not n or n == "" then return false end
+	if n == "box" or n == "crate" or n == "chest" or n == "container" then return false end
+	for i = 1, #keys do
+		if n == keys[i] or n:find(keys[i], 1, true) then return true end
+	end
+	return false
+end
+
+local function eisPlayerOwned(inst)
+	local a = inst
+	while a do
+		if a:IsA("Player") or a:IsA("Backpack") or a:IsA("StarterPack") then return true end
+		if a:IsA("Model") and a:FindFirstChildOfClass("Humanoid") then return true end
+		a = a.Parent
+	end
+	return false
+end
+
+local function erootOf(inst)
+	if not inst then return nil end
+	if inst:IsA("Model") then return inst end
+	if inst:IsA("BasePart") then
+		return inst:FindFirstAncestorOfClass("Model") or inst
+	end
+	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+		local p = inst.Parent
+		if not p then return nil end
+		return p:IsA("Model") and p or (p:FindFirstAncestorOfClass("Model") or p)
+	end
+	return inst:FindFirstAncestorOfClass("Model") or inst
+end
+
+local function epartOf(root)
+	if not root then return nil end
+	if root:IsA("BasePart") then return root end
+	if root:IsA("Model") then
+		return root.PrimaryPart
+			or root:FindFirstChild("Handle")
+			or root:FindFirstChildWhichIsA("BasePart")
+	end
+	return root:FindFirstChildWhichIsA("BasePart")
+end
+
+local function eclassify(inst)
+	if not inst or not inst.Parent then return nil end
+	if eisPlayerOwned(inst) then return nil end
+	local n = elname(inst)
+	if inst:IsA("ProximityPrompt") then
+		local blob = ((inst.ObjectText or "") .. " " .. (inst.ActionText or "") .. " " .. inst.Name):lower()
+		if ekeyHit(blob, GIFT_KEYS) or blob:find("pick", 1, true) or blob:find("collect", 1, true) then
+			return "gift"
+		end
+		if ekeyHit(blob, TRAP_KEYS) or blob:find("disarm", 1, true) then
+			return "trap"
+		end
+		local r = erootOf(inst)
+		if r then
+			local rn = elname(r)
+			if ekeyHit(rn, GIFT_KEYS) then return "gift" end
+			if ekeyHit(rn, TRAP_KEYS) then return "trap" end
+		end
+		return nil
+	end
+	if inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder") then
+		if ekeyHit(n, GIFT_KEYS) then return "gift" end
+		if ekeyHit(n, TRAP_KEYS) then return "trap" end
+	end
+	return nil
+end
+
+local function emakeBB(parent, tag, col)
+	local bb = parent:FindFirstChild("BZX_ESP_BB")
+	if bb then return bb end
+	bb = Instance.new("BillboardGui")
+	bb.Name = "BZX_ESP_BB"
+	bb.Size = UDim2.new(0, 100, 0, 28)
+	bb.StudsOffset = Vector3.new(0, 2.0, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 450
+	bb.Parent = parent
+	local lab = Instance.new("TextLabel")
+	lab.Name = "Label"
+	lab.Size = UDim2.new(1, 0, 1, 0)
+	lab.BackgroundTransparency = 1
+	lab.Text = tag
+	lab.TextColor3 = col
+	lab.TextStrokeTransparency = 0.35
+	lab.TextStrokeColor3 = Color3.new(0, 0, 0)
+	lab.TextSize = 13
+	lab.Font = Enum.Font.GothamBold
+	lab.Parent = bb
+	return bb
+end
+
+local function edestroyESP(map, inst)
+	local h = map[inst]
+	if h and h.Parent then pcall(function() h:Destroy() end) end
+	map[inst] = nil
+	local rp = epartOf(inst)
+	if rp then
+		local bb = rp:FindFirstChild("BZX_ESP_BB")
+		if bb then pcall(function() bb:Destroy() end) end
+	end
+end
+
+function ClearGifts()
+	for inst in pairs(ActiveGift) do edestroyESP(ActiveGift, inst) end
+	table.clear(ActiveGift)
+end
+
+function ClearTraps()
+	for inst in pairs(ActiveTrap) do edestroyESP(ActiveTrap, inst) end
+	table.clear(ActiveTrap)
+end
+
+function RefreshGiftColors()
+	for inst, h in pairs(ActiveGift) do
+		if h and h.Parent then
+			h.FillColor = S.GiftCol
+			h.OutlineColor = S.GiftCol
+		end
+		local rp = epartOf(inst)
+		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
+		if lab then lab.TextColor3 = S.GiftCol end
+	end
+end
+
+function RefreshTrapColors()
+	for inst, h in pairs(ActiveTrap) do
+		if h and h.Parent then
+			h.FillColor = S.TrapCol
+			h.OutlineColor = S.TrapCol
+		end
+		local rp = epartOf(inst)
+		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
+		if lab then lab.TextColor3 = S.TrapCol end
+	end
+end
+
+local function eaddHL(map, root, col, tag, showDist)
+	if not root or map[root] then return end
+	if eisPlayerOwned(root) then return end
+	local adornee = root:IsA("Model") and root or epartOf(root) or root
+	local h = Instance.new("Highlight")
+	h.Name = "BZX_ESP_HL"
+	h.Adornee = adornee
+	h.FillColor = col
+	h.OutlineColor = col
+	h.FillTransparency = 0.42
+	h.OutlineTransparency = 0
+	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	local parent = root:IsA("Model") and root or (epartOf(root) and epartOf(root).Parent) or root
+	h.Parent = parent
+	map[root] = h
+	if showDist then
+		local rp = epartOf(root)
+		if rp then emakeBB(rp, tag, col) end
+	end
+end
+
+local function etryAdd(inst)
+	local kind = eclassify(inst)
+	if not kind then return end
+	local root = erootOf(inst)
+	if not root then return end
+	if kind == "gift" and S.GiftChams then
+		eaddHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist)
+	elseif kind == "trap" and S.TrapChams then
+		eaddHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist)
+	end
+end
+
+function ScanWorldOnce(filter)
+	local doGift = (filter == "gift" or filter == nil) and S.GiftChams
+	local doTrap = (filter == "trap" or filter == nil) and S.TrapChams
+	if not doGift and not doTrap then return end
+	local list = workspace:GetDescendants()
+	for i = 1, #list do
+		local obj = list[i]
+		local kind = eclassify(obj)
+		if kind == "gift" and doGift then
+			local root = erootOf(obj)
+			if root then eaddHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist) end
+		elseif kind == "trap" and doTrap then
+			local root = erootOf(obj)
+			if root then eaddHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist) end
+		end
+	end
+end
+
+workspace.DescendantAdded:Connect(function(obj)
+	if not S.GiftChams and not S.TrapChams then return end
+	task.defer(etryAdd, obj)
+end)
+
+local lastEspPrune = 0
+function UpdateESPLight()
+	if not S.GiftChams and not S.TrapChams then return end
+	local now = tick()
+	local myPos = nil
+	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+	if hrp then myPos = hrp.Position end
+
+	if now - lastEspPrune >= 1.25 then
+		lastEspPrune = now
+		for inst, h in pairs(ActiveGift) do
+			if not inst.Parent or not h or not h.Parent then
+				edestroyESP(ActiveGift, inst)
+			end
+		end
+		for inst, h in pairs(ActiveTrap) do
+			if not inst.Parent or not h or not h.Parent then
+				edestroyESP(ActiveTrap, inst)
+			end
+		end
+	end
+
+	if not myPos then return end
+	if S.GiftChams and S.GiftShowDist then
+		for inst in pairs(ActiveGift) do
+			local rp = epartOf(inst)
+			if rp then
+				local bb = rp:FindFirstChild("BZX_ESP_BB")
+				local lab = bb and bb:FindFirstChild("Label")
+				if lab then
+					lab.Text = string.format("GIFT  %.0fm", (rp.Position - myPos).Magnitude)
+					lab.TextColor3 = S.GiftCol
+				end
+			end
+		end
+	end
+	if S.TrapChams and S.TrapShowDist then
+		for inst in pairs(ActiveTrap) do
+			local rp = epartOf(inst)
+			if rp then
+				local bb = rp:FindFirstChild("BZX_ESP_BB")
+				local lab = bb and bb:FindFirstChild("Label")
+				if lab then
+					lab.Text = string.format("TRAP  %.0fm", (rp.Position - myPos).Magnitude)
+					lab.TextColor3 = S.TrapCol
+				end
+			end
+		end
+	end
 end
 
 -- ========== MAIN LOOP ==========
@@ -3002,7 +3289,7 @@ RS.RenderStepped:Connect(function()
 
 	UpdateCircle()
 	TryAutoParry()
-	UpdateESPLight()
+	if UpdateESPLight then UpdateESPLight() end
 end)
 
 -- Aim lock (frame-rate independent)
