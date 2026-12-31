@@ -16,7 +16,7 @@ local S = {
 	Stretch = false, StretchVal = 0.75,
 	FOVStretch = false, FOV = 90,
 	AutoSkill = false, Perfect = true,
-	Spectator = false, Speed = false, SpeedVal = 16,
+	Spectator = false,
 	Fly = false, FlySpeed = 50,
 	Particles = false, Graphics = false, Shadows = false,
 	FPSUnlock = false, FPSCap = 0,
@@ -35,8 +35,10 @@ local S = {
 	-- Survivor: Auto Parry + range circle
 	AutoParry = false,
 	ParrySens = 6,
+	ParryNeedSwing = true,
 	Circle = false,
 	CircleSize = 5,
+	DumpLive = false,
 
 	-- Killer: Aim Lock (M2 Hidden)
 	AimLock = false,
@@ -876,8 +878,6 @@ local function BuildVisuals()
 	Toggle("Trap Distance", S.TrapShowDist, function(v) S.TrapShowDist = v end)
 
 	Section("MOVEMENT")
-	Toggle("Speed Hack", S.Speed, function(v) S.Speed = v end)
-	Slider("Speed", 16, 120, S.SpeedVal, function(v) S.SpeedVal = v end)
 	Toggle("Fly", S.Fly, function(v) S.Fly = v if not v then StopFly() end end)
 	Slider("Fly Speed", 20, 120, S.FlySpeed, function(v) S.FlySpeed = v end)
 
@@ -950,10 +950,50 @@ local function BuildSurvivor()
 		Notif(v and "Auto Parry ON" or "Auto Parry OFF")
 	end)
 	Slider("Sensitivity", 1, 10, S.ParrySens, function(v) S.ParrySens = v end)
+	Toggle("Require Swing", S.ParryNeedSwing, function(v)
+		S.ParryNeedSwing = v
+		Notif(v and "Parry: swing only" or "Parry: proximity OK")
+	end)
 
 	Section("PARRY RANGE")
 	Toggle("Circle", S.Circle, function(v) S.Circle = v end)
 	Slider("Circle Size", 1, 10, S.CircleSize, function(v) S.CircleSize = v end)
+
+	Section("CHAMS")
+	Toggle("Survivor Chams", S.SurvivorChams, function(v)
+		S.SurvivorChams = v
+		if not v then ClearS() end
+	end)
+
+	Section("DUMPER")
+	Btn("Dump Combat (Killer/Swing/Remotes)", function()
+		local text = RunCombatDump()
+		pcall(function()
+			if setclipboard then setclipboard(text)
+			elseif toclipboard then toclipboard(text) end
+		end)
+		Notif("Combat dump copied")
+	end)
+	Btn("Dump Spectator", function()
+		local text = RunSpectatorDump()
+		pcall(function()
+			if setclipboard then setclipboard(text)
+			elseif toclipboard then toclipboard(text) end
+		end)
+		Notif("Spectator dump copied")
+	end)
+	Btn("Dump All Remotes", function()
+		local text = RunRemoteDump()
+		pcall(function()
+			if setclipboard then setclipboard(text)
+			elseif toclipboard then toclipboard(text) end
+		end)
+		Notif("Remotes dump copied")
+	end)
+	Toggle("Live Dump Monitor", S.DumpLive, function(v)
+		S.DumpLive = v
+		Notif(v and "Live dump ON (F9 console)" or "Live dump OFF")
+	end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
@@ -974,6 +1014,137 @@ local function BuildKiller()
 	Btn("Target: Torso", function()
 		S.AimPart = "HumanoidRootPart"
 		Notif("Target Torso")
+	end)
+
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildAvatar()
+	Clear()
+	Section("COPY AVATAR")
+	local box = Instance.new("TextBox")
+	box.Name = "Username"
+	box.Size = UDim2.new(1, -6, 0, 44)
+	box.BackgroundColor3 = T.Row
+	box.BackgroundTransparency = T.RowT
+	box.BorderSizePixel = 0
+	box.Text = ""
+	box.PlaceholderText = "Username..."
+	box.PlaceholderColor3 = T.SubText
+	box.TextColor3 = T.Text
+	box.TextSize = 13
+	box.Font = Enum.Font.GothamMedium
+	box.TextXAlignment = Enum.TextXAlignment.Left
+	box.ClearTextOnFocus = false
+	box.Parent = Content
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+	do
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 14)
+		pad.Parent = box
+	end
+
+	Btn("Copy Avatar (Username)", function()
+		local name = box.Text
+		if not name or name:gsub("%s", "") == "" then
+			Notif("Isi username")
+			return
+		end
+		task.spawn(function()
+			local ok, err = pcall(function()
+				CopyAvatarFromName(name)
+			end)
+			if not ok then
+				warn("[BZX] CopyAvatar:", err)
+				Notif("Copy gagal")
+			end
+		end)
+	end)
+	Btn("Copy Avatar (UserId)", function()
+		local id = tonumber(box.Text)
+		if not id then
+			Notif("UserId angka")
+			return
+		end
+		task.spawn(function()
+			local ok, err = pcall(function()
+				CopyAvatarFromUserId(id)
+			end)
+			if not ok then
+				warn("[BZX] CopyAvatar:", err)
+				Notif("Copy gagal")
+			end
+		end)
+	end)
+
+	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
+end
+
+local function BuildAccessories()
+	Clear()
+	Section("LIMITED / EFFECT")
+	local list = {
+		{name = "Frozen Horns (Frigid)", id = 74891470},
+		{name = "Fiery Horns (Netherworld)", id = 215718515},
+		{name = "Sparkle Time Valkyrie", id = 1180433861},
+		{name = "Dusekkar", id = 1474657},
+		{name = "Crown of Roses", id = 17449820},
+		{name = "Dominus Infernus", id = 31101391},
+		{name = "Eerie Pumpkin Head", id = 1158416},
+		{name = "Frozen Horns Eternal", id = 18300127474},
+	}
+	for _, item in ipairs(list) do
+		Btn(item.name, function()
+			task.spawn(function()
+				local ok, err = pcall(function()
+					WearAccessory(item.id, item.name)
+				end)
+				if ok then
+					Notif("Worn: " .. item.name)
+				else
+					warn("[BZX] Wear:", err)
+					Notif("Gagal wear")
+				end
+			end)
+		end)
+	end
+
+	Section("CUSTOM ASSET ID")
+	local idBox = Instance.new("TextBox")
+	idBox.Name = "AssetId"
+	idBox.Size = UDim2.new(1, -6, 0, 44)
+	idBox.BackgroundColor3 = T.Row
+	idBox.BackgroundTransparency = T.RowT
+	idBox.BorderSizePixel = 0
+	idBox.Text = ""
+	idBox.PlaceholderText = "Asset ID..."
+	idBox.PlaceholderColor3 = T.SubText
+	idBox.TextColor3 = T.Text
+	idBox.TextSize = 13
+	idBox.Font = Enum.Font.GothamMedium
+	idBox.TextXAlignment = Enum.TextXAlignment.Left
+	idBox.ClearTextOnFocus = false
+	idBox.Parent = Content
+	Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 8)
+	do
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 14)
+		pad.Parent = idBox
+	end
+	Btn("Wear Custom ID", function()
+		local id = tonumber(idBox.Text)
+		if not id then Notif("ID invalid") return end
+		task.spawn(function()
+			local ok, err = pcall(function()
+				WearAccessory(id, tostring(id))
+			end)
+			Notif(ok and ("Worn " .. id) or "Gagal wear")
+			if not ok then warn("[BZX] Wear:", err) end
+		end)
+	end)
+	Btn("Clear BZX Accessories", function()
+		ClearWornAccessories()
+		Notif("Accessories cleared")
 	end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
@@ -1071,7 +1242,7 @@ end
 
 local function Tab(txt, y, name, icon)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 38)
+	b.Size = UDim2.new(1, 0, 0, 32)
 	b.Position = UDim2.new(0, 0, 0, y)
 	b.BackgroundColor3 = T.Row
 	b.BackgroundTransparency = 1
@@ -1128,6 +1299,8 @@ local function Tab(txt, y, name, icon)
 		elseif name == "S" then CurrentBuild = BuildSkill
 		elseif name == "U" then CurrentBuild = BuildSurvivor
 		elseif name == "K" then CurrentBuild = BuildKiller
+		elseif name == "A" then CurrentBuild = BuildAvatar
+		elseif name == "X" then CurrentBuild = BuildAccessories
 		elseif name == "G" then CurrentBuild = BuildConfig end
 		CurrentBuild()
 		SetActiveTab(b)
@@ -1135,13 +1308,15 @@ local function Tab(txt, y, name, icon)
 	return b
 end
 
-SetActiveTab(Tab("Visuals", 46, "V", "👁"))
-Tab("Camera", 90, "C", "🎥")
-Tab("Performance", 134, "P", "⚙")
-Tab("Skill", 178, "S", "⚔")
-Tab("Survivor", 222, "U", "🛡")
-Tab("Killer", 266, "K", "🗡")
-Tab("Config", 310, "G", "💾")
+SetActiveTab(Tab("Visuals", 42, "V", "👁"))
+Tab("Camera", 76, "C", "🎥")
+Tab("Performance", 110, "P", "⚙")
+Tab("Skill", 144, "S", "⚔")
+Tab("Survivor", 178, "U", "🛡")
+Tab("Killer", 212, "K", "🗡")
+Tab("Avatar", 246, "A", "👤")
+Tab("Accessories", 280, "X", "👑")
+Tab("Config", 314, "G", "💾")
 
 -- ========== FUNCTIONS ==========
 function Notif(t)
@@ -1965,149 +2140,26 @@ UIS.InputEnded:Connect(function(input)
 	end
 end)
 
--- ---------- Auto Parry (Survivor) ----------
--- VD often does NOT replicate killer AnimationTracks to other clients.
--- Primary: proximity + facing + closing-speed prediction inside the circle.
+
+-- ---------- Auto Parry (Survivor) + Dumpers ----------
+-- VD often does NOT replicate killer AnimationTracks cleanly.
+-- We combine: proximity + facing + closing speed + swing-name heuristic.
+-- Dumper prints/copies structure so remote path can be fixed offline.
+
 local lastParry = 0
 local lastKillerDist = {}
-local lastDebugPrint = 0
-local parryRemotes = nil
+local lastLiveLog = 0
+local cachedParryRemote = nil
+local cachedParryRemoteAt = 0
+
+local SWING_KEYS = {
+	"attack", "swing", "slash", "lunge", "m1", "hit", "strike",
+	"swipe", "claw", "shank", "stab", "chop", "smack", "punch",
+	"ability", "skill", "basic", "primary",
+}
 
 local function parryRange()
-	-- map circle slider to ~3–8 studs
 	return math.clamp(2.5 + (S.CircleSize * 0.9), 3, 8)
-end
-
-local function toolScore(name)
-	local n = tostring(name):lower()
-	if n:find("parry", 1, true) then return 5 end
-	if n:find("dagger", 1, true) then return 5 end
-	if n:find("counter", 1, true) then return 4 end
-	if n:find("knife", 1, true) or n:find("blade", 1, true) then return 2 end
-	if n:find("sword", 1, true) or n:find("weapon", 1, true) then return 1 end
-	return 0
-end
-
-local function findParryTool()
-	local char = LP.Character
-	local best, bestS = nil, -1
-	local function consider(t)
-		if not t then return end
-		if t:IsA("Tool") or t:IsA("HopperBin") then
-			local s = toolScore(t.Name)
-			if s > bestS then best, bestS = t, s end
-		end
-	end
-	if char then
-		for _, t in ipairs(char:GetChildren()) do consider(t) end
-	end
-	local bp = LP:FindFirstChild("Backpack")
-	if bp then
-		for _, t in ipairs(bp:GetChildren()) do consider(t) end
-	end
-	-- some games stash gear under Player / StarterGear folders
-	for _, folderName in ipairs({"StarterGear", "Gear", "Items", "Inventory", "Loadout", "Equipment"}) do
-		local f = LP:FindFirstChild(folderName)
-		if f then
-			for _, t in ipairs(f:GetDescendants()) do consider(t) end
-		end
-	end
-	if best then return best end
-	-- last resort: any Tool currently parented to character
-	if char then
-		for _, t in ipairs(char:GetChildren()) do
-			if t:IsA("Tool") then return t end
-		end
-	end
-	return nil
-end
-
--- VD ability bar often uses ImageButton / TextButton, not a Tool
-local function findParryGuiButton()
-	local pg = LP:FindFirstChild("PlayerGui")
-	if not pg then return nil end
-	local best, bestS = nil, -1
-	for _, gui in ipairs(pg:GetDescendants()) do
-		if gui:IsA("ImageButton") or gui:IsA("TextButton") then
-			local text = ""
-			pcall(function() text = gui.Text or "" end)
-			local image = ""
-			pcall(function() image = tostring(gui.Image or "") end)
-			local blob = (gui.Name .. " " .. text .. " " .. image):lower()
-			local s = 0
-			if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then s = 5
-			elseif blob:find("counter", 1, true) then s = 3
-			end
-			if s > bestS then best, bestS = gui, s end
-		end
-	end
-	return bestS >= 3 and best or nil
-end
-
-local dumpedInv = false
-local function dumpInventoryOnce()
-	if dumpedInv then return end
-	dumpedInv = true
-	print("[BZX Parry] --- inventory dump ---")
-	local char = LP.Character
-	if char then
-		for _, t in ipairs(char:GetChildren()) do
-			if t:IsA("Tool") or t:IsA("Folder") or t:IsA("Model") then
-				print("  char:", t.ClassName, t.Name)
-			end
-		end
-	end
-	local bp = LP:FindFirstChild("Backpack")
-	if bp then
-		for _, t in ipairs(bp:GetChildren()) do
-			print("  backpack:", t.ClassName, t.Name)
-		end
-	else
-		print("  backpack: MISSING")
-	end
-	for _, n in ipairs({"StarterGear", "Gear", "Items", "Inventory", "Loadout", "Equipment"}) do
-		local f = LP:FindFirstChild(n)
-		if f then
-			print("  player." .. n)
-			for _, t in ipairs(f:GetDescendants()) do
-				if t:IsA("Tool") then print("    tool:", t.Name) end
-			end
-		end
-	end
-	local btn = findParryGuiButton()
-	print("  guiBtn:", btn and (btn:GetFullName()) or "none")
-	print("[BZX Parry] --- end dump ---")
-end
-
-local function getParryRemote()
-	local rs = game:GetService("ReplicatedStorage")
-	local items = rs:FindFirstChild("Remotes") and rs.Remotes:FindFirstChild("Items")
-	if not items then return nil end
-	local folder = items:FindFirstChild("Parrying Dagger")
-	if not folder then return nil end
-	return folder:FindFirstChild("parry")
-end
-
-local function doParry()
-	if tick() - lastParry < 0.5 then return false end
-	lastParry = tick()
-
-	local remote = getParryRemote()
-	if not remote then
-		print("[BZX Parry] remote missing: Remotes.Items.Parrying Dagger.parry")
-		return false
-	end
-
-	-- exact VD parry remote only
-	local ok, err = pcall(function()
-		if remote:IsA("RemoteEvent") then
-			remote:FireServer()
-		elseif remote:IsA("RemoteFunction") then
-			remote:InvokeServer()
-		end
-	end)
-	print("[BZX Parry] FIRE Parrying Dagger.parry ok=", tostring(ok), err and tostring(err) or "")
-	return ok
 end
 
 local function isSurvivorTeam(plr)
@@ -2135,11 +2187,76 @@ local function getKillerCandidate(myHRP, range)
 	return best
 end
 
+local function listPlayingAnims(hum)
+	local out = {}
+	if not hum then return out end
+	local tracks = {}
+	pcall(function()
+		local anim = hum:FindFirstChildOfClass("Animator")
+		if anim then
+			tracks = anim:GetPlayingAnimationTracks()
+		end
+	end)
+	if #tracks == 0 then
+		pcall(function()
+			tracks = hum:GetPlayingAnimationTracks()
+		end)
+	end
+	for _, t in ipairs(tracks) do
+		local id = ""
+		pcall(function()
+			if t.Animation then id = tostring(t.Animation.AnimationId or "") end
+		end)
+		out[#out + 1] = {
+			name = t.Name,
+			id = id,
+			speed = t.Speed,
+			time = t.TimePosition,
+			len = t.Length,
+			weight = t.WeightCurrent,
+		}
+	end
+	return out
+end
+
+local function isSwinging(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return false, nil end
+	-- attribute flags
+	for _, key in ipairs({"Attacking", "IsAttacking", "Swinging", "Lunge", "M1"}) do
+		local v = char:GetAttribute(key) or hum:GetAttribute(key)
+		if v == true or v == 1 then return true, "attr:" .. key end
+	end
+	local tracks = listPlayingAnims(hum)
+	for _, t in ipairs(tracks) do
+		local blob = (t.name .. " " .. t.id):lower()
+		for _, k in ipairs(SWING_KEYS) do
+			if blob:find(k, 1, true) then
+				return true, t.name
+			end
+		end
+	end
+	-- tool in character named attack-ish + activated
+	for _, t in ipairs(char:GetChildren()) do
+		if t:IsA("Tool") then
+			local n = t.Name:lower()
+			if t:GetAttribute("Activated") == true then
+				return true, "tool:" .. t.Name
+			end
+			-- many games use BoolValue
+			local act = t:FindFirstChild("Activated") or t:FindFirstChild("Attacking")
+			if act and act:IsA("BoolValue") and act.Value then
+				return true, "toolval:" .. t.Name
+			end
+		end
+	end
+	return false, nil
+end
+
 local function shouldParry(info, myHRP, sens)
 	local dist = info.dist
-	-- hard cap — never parry beyond 8 studs even if circle is huge
 	local range = math.min(parryRange(), 8)
-	if dist > range then return false end
+	if dist > range then return false, nil end
 
 	local toMe = (myHRP.Position - info.hrp.Position)
 	local flat = Vector3.new(toMe.X, 0, toMe.Z)
@@ -2157,19 +2274,174 @@ local function shouldParry(info, myHRP, sens)
 	local closing = 0
 	if prev then closing = prev - dist end
 
-	local closeBand = math.clamp(2.0 + sens * 0.1, 2.0, 3.5)
+	local swinging, swingName = isSwinging(info.char)
+	local closeBand = math.clamp(2.0 + sens * 0.15, 2.0, 4.0)
+
+	-- hard modes
+	if S.ParryNeedSwing then
+		if swinging and dist <= range and facing >= 0.15 then
+			return true, "swing:" .. tostring(swingName)
+		end
+		-- very close + facing even without replicated anim (anim often missing)
+		if dist <= closeBand and facing >= 0.35 then
+			return true, "close_face"
+		end
+		if dist <= (closeBand * 0.75) then
+			return true, "point_blank"
+		end
+		return false, nil
+	end
+
+	if swinging and dist <= range then
+		return true, "swing:" .. tostring(swingName)
+	end
 	if dist <= closeBand then
 		return true, "close"
 	end
-	if facing >= 0.45 and closing > 0.06 and dist <= range then
+	if facing >= 0.45 and closing > 0.05 and dist <= range then
 		return true, "approach"
 	end
 	return false, nil
 end
 
+-- broad remote discovery
+local function findParryRemotes()
+	local found = {}
+	local rs = game:GetService("ReplicatedStorage")
+	local function consider(obj)
+		if not (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then return end
+		local path = obj:GetFullName()
+		local blob = path:lower()
+		if blob:find("parry", 1, true)
+			or blob:find("dagger", 1, true)
+			or blob:find("counter", 1, true)
+			or blob:find("guard", 1, true) then
+			found[#found + 1] = obj
+		end
+	end
+	-- known path first
+	local items = rs:FindFirstChild("Remotes") and rs.Remotes:FindFirstChild("Items")
+	if items then
+		local folder = items:FindFirstChild("Parrying Dagger")
+		if folder then
+			local p = folder:FindFirstChild("parry")
+			if p then found[#found + 1] = p end
+		end
+	end
+	for _, d in ipairs(rs:GetDescendants()) do
+		consider(d)
+	end
+	-- also scan player gui remotes rarely parented under packages
+	return found
+end
+
+local function getParryRemote()
+	if cachedParryRemote and cachedParryRemote.Parent and (tick() - cachedParryRemoteAt) < 8 then
+		return cachedParryRemote
+	end
+	local list = findParryRemotes()
+	-- prefer exact "parry" name under Parrying Dagger
+	for _, r in ipairs(list) do
+		if r.Name:lower() == "parry" then
+			cachedParryRemote = r
+			cachedParryRemoteAt = tick()
+			return r
+		end
+	end
+	if list[1] then
+		cachedParryRemote = list[1]
+		cachedParryRemoteAt = tick()
+		return list[1]
+	end
+	return nil
+end
+
+local function fireRemote(remote)
+	if not remote then return false, "nil" end
+	local ok, err = pcall(function()
+		if remote:IsA("RemoteEvent") then
+			remote:FireServer()
+		elseif remote:IsA("RemoteFunction") then
+			remote:InvokeServer()
+		end
+	end)
+	return ok, err
+end
+
+local function doParry()
+	if tick() - lastParry < 0.45 then return false end
+	lastParry = tick()
+
+	local fired = false
+	local notes = {}
+
+	local remote = getParryRemote()
+	if remote then
+		local ok, err = fireRemote(remote)
+		notes[#notes + 1] = "remote=" .. remote:GetFullName() .. " ok=" .. tostring(ok)
+		if ok then fired = true end
+		if not ok and err then notes[#notes + 1] = tostring(err) end
+	else
+		notes[#notes + 1] = "remote=MISSING"
+	end
+
+	-- also try every other parry-like remote once
+	if not fired then
+		for _, r in ipairs(findParryRemotes()) do
+			if r ~= remote then
+				local ok = fireRemote(r)
+				if ok then
+					fired = true
+					notes[#notes + 1] = "alt=" .. r:GetFullName()
+					break
+				end
+			end
+		end
+	end
+
+	-- tool activate
+	local char = LP.Character
+	if char then
+		for _, t in ipairs(char:GetChildren()) do
+			if t:IsA("Tool") then
+				local n = t.Name:lower()
+				if n:find("parry", 1, true) or n:find("dagger", 1, true) or n:find("counter", 1, true) then
+					pcall(function() t:Activate() end)
+					notes[#notes + 1] = "toolActivate=" .. t.Name
+					fired = true
+				end
+			end
+		end
+	end
+
+	-- gui button
+	local pg = LP:FindFirstChild("PlayerGui")
+	if pg then
+		for _, gui in ipairs(pg:GetDescendants()) do
+			if gui:IsA("ImageButton") or gui:IsA("TextButton") then
+				local blob = (gui.Name .. " " .. (gui.Text or "")):lower()
+				if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then
+					pcall(function()
+						firesignal(gui.MouseButton1Click)
+					end)
+					pcall(function()
+						gui.MouseButton1Click:Fire()
+					end)
+					notes[#notes + 1] = "gui=" .. gui:GetFullName()
+					fired = true
+					break
+				end
+			end
+		end
+	end
+
+	print("[BZX Parry] " .. table.concat(notes, " | "))
+	return fired
+end
+
 local function TryAutoParry()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.55 then return end
+	if tick() - lastParry < 0.5 then return end
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
@@ -2181,300 +2453,243 @@ local function TryAutoParry()
 
 	local ok, reason = shouldParry(info, myHRP, sens)
 	if ok then
-		print(string.format("[BZX Parry] trigger=%s dist=%.1f", reason, info.dist))
+		print(string.format("[BZX Parry] trigger=%s dist=%.1f killer=%s", tostring(reason), info.dist, info.plr.Name))
 		doParry()
-	end
-end
-
-
-
-
--- ---------- Gift / Trap Chams (event-driven, no full-map spam) ----------
--- Full GetDescendants only once when toggle turns ON.
--- After that: DescendantAdded + slow prune. Distance updates are cheap.
-
-local GIFT_KEYS = {
-	"gift", "present", "kado", "hadiah",
-	"christmasgift", "xmasgift", "eventgift", "ornamentgift",
-	"giftbox", "presentbox", "gift_box", "present_box", "wrappedgift",
-}
-local TRAP_KEYS = {
-	"trap", "tendon", "tendons", "steeltrap", "steel trap",
-	"beartrap", "bear trap", "snare", "butchertrap", "butcher trap",
-	"jawtrap", "legtrap", "leg trap", "irontrap",
-}
-
-local function lname(inst)
-	return tostring(inst and inst.Name or ""):lower()
-end
-
-local function keyHit(n, keys)
-	if not n or n == "" then return false end
-	if n == "box" or n == "crate" or n == "chest" or n == "container" then return false end
-	for i = 1, #keys do
-		if n == keys[i] or n:find(keys[i], 1, true) then return true end
-	end
-	return false
-end
-
-local function isPlayerOwned(inst)
-	local a = inst
-	while a do
-		if a:IsA("Player") or a:IsA("Backpack") or a:IsA("StarterPack") then return true end
-		if a:IsA("Model") and a:FindFirstChildOfClass("Humanoid") then return true end
-		a = a.Parent
-	end
-	return false
-end
-
-local function rootOf(inst)
-	if not inst then return nil end
-	if inst:IsA("Model") then return inst end
-	if inst:IsA("BasePart") then
-		return inst:FindFirstAncestorOfClass("Model") or inst
-	end
-	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter") then
-		local p = inst.Parent
-		if not p then return nil end
-		return p:IsA("Model") and p or (p:FindFirstAncestorOfClass("Model") or p)
-	end
-	return inst:FindFirstAncestorOfClass("Model") or inst
-end
-
-local function partOf(root)
-	if not root then return nil end
-	if root:IsA("BasePart") then return root end
-	if root:IsA("Model") then
-		return root.PrimaryPart
-			or root:FindFirstChild("Handle")
-			or root:FindFirstChildWhichIsA("BasePart")
-	end
-	return root:FindFirstChildWhichIsA("BasePart")
-end
-
-local function promptBlob(prompt)
-	return ((prompt.ObjectText or "") .. " " .. (prompt.ActionText or "") .. " " .. prompt.Name):lower()
-end
-
-local function classify(inst)
-	-- returns "gift" | "trap" | nil
-	if not inst or not inst.Parent then return nil end
-	if isPlayerOwned(inst) then return nil end
-
-	local n = lname(inst)
-
-	if inst:IsA("ProximityPrompt") then
-		local blob = promptBlob(inst)
-		if keyHit(blob, GIFT_KEYS) or blob:find("pick", 1, true) or blob:find("collect", 1, true) then
-			local r = rootOf(inst)
-			if r and keyHit(lname(r), GIFT_KEYS) then return "gift" end
-			if keyHit(blob, GIFT_KEYS) then return "gift" end
-		end
-		if keyHit(blob, TRAP_KEYS) or blob:find("disarm", 1, true) then
-			return "trap"
-		end
-		-- parent name decides
-		local r = rootOf(inst)
-		if r then
-			local rn = lname(r)
-			if keyHit(rn, GIFT_KEYS) then return "gift" end
-			if keyHit(rn, TRAP_KEYS) then return "trap" end
-		end
-		return nil
-	end
-
-	if inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder") then
-		if keyHit(n, GIFT_KEYS) then return "gift" end
-		if keyHit(n, TRAP_KEYS) then return "trap" end
-	end
-	return nil
-end
-
-local function makeBillboard(parent, tag, col)
-	local bb = parent:FindFirstChild("BZX_ESP_BB")
-	if bb then return bb end
-	bb = Instance.new("BillboardGui")
-	bb.Name = "BZX_ESP_BB"
-	bb.Size = UDim2.new(0, 100, 0, 28)
-	bb.StudsOffset = Vector3.new(0, 2.0, 0)
-	bb.AlwaysOnTop = true
-	bb.MaxDistance = 450
-	bb.Parent = parent
-	local lab = Instance.new("TextLabel")
-	lab.Name = "Label"
-	lab.Size = UDim2.new(1, 0, 1, 0)
-	lab.BackgroundTransparency = 1
-	lab.Text = tag
-	lab.TextColor3 = col
-	lab.TextStrokeTransparency = 0.35
-	lab.TextStrokeColor3 = Color3.new(0, 0, 0)
-	lab.TextSize = 13
-	lab.Font = Enum.Font.GothamBold
-	lab.Parent = bb
-	return bb
-end
-
-local function destroyESP(map, inst)
-	local h = map[inst]
-	if h and h.Parent then pcall(function() h:Destroy() end) end
-	map[inst] = nil
-	local rp = partOf(inst)
-	if rp then
-		local bb = rp:FindFirstChild("BZX_ESP_BB")
-		if bb then pcall(function() bb:Destroy() end) end
-	end
-	if inst and inst.Parent then
-		local bb2 = inst:FindFirstChild("BZX_ESP_BB")
-		if bb2 then pcall(function() bb2:Destroy() end) end
-	end
-end
-
-function ClearGifts()
-	for inst in pairs(ActiveGift) do destroyESP(ActiveGift, inst) end
-	table.clear(ActiveGift)
-end
-
-function ClearTraps()
-	for inst in pairs(ActiveTrap) do destroyESP(ActiveTrap, inst) end
-	table.clear(ActiveTrap)
-end
-
-function RefreshGiftColors()
-	for inst, h in pairs(ActiveGift) do
-		if h and h.Parent then
-			h.FillColor = S.GiftCol
-			h.OutlineColor = S.GiftCol
-		end
-		local rp = partOf(inst)
-		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
-		if lab then lab.TextColor3 = S.GiftCol end
-	end
-end
-
-function RefreshTrapColors()
-	for inst, h in pairs(ActiveTrap) do
-		if h and h.Parent then
-			h.FillColor = S.TrapCol
-			h.OutlineColor = S.TrapCol
-		end
-		local rp = partOf(inst)
-		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
-		if lab then lab.TextColor3 = S.TrapCol end
-	end
-end
-
-local function addHL(map, root, col, tag, showDist)
-	if not root or map[root] then return end
-	if isPlayerOwned(root) then return end
-	local adornee = root:IsA("Model") and root or partOf(root) or root
-	local h = Instance.new("Highlight")
-	h.Name = "BZX_ESP_HL"
-	h.Adornee = adornee
-	h.FillColor = col
-	h.OutlineColor = col
-	h.FillTransparency = 0.42
-	h.OutlineTransparency = 0
-	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	local parent = root:IsA("Model") and root or (partOf(root) and partOf(root).Parent) or root
-	h.Parent = parent
-	map[root] = h
-	if showDist then
-		local rp = partOf(root)
-		if rp then makeBillboard(rp, tag, col) end
-	end
-end
-
-local function tryAdd(inst)
-	local kind = classify(inst)
-	if not kind then return end
-	local root = rootOf(inst)
-	if not root then return end
-	if kind == "gift" and S.GiftChams then
-		addHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist)
-	elseif kind == "trap" and S.TrapChams then
-		addHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist)
-	end
-end
-
--- one-shot full scan (only when toggle ON)
-function ScanWorldOnce(filter)
-	-- filter: "gift" | "trap" | nil (both if enabled)
-	local doGift = (filter == "gift" or filter == nil) and S.GiftChams
-	local doTrap = (filter == "trap" or filter == nil) and S.TrapChams
-	if not doGift and not doTrap then return end
-
-	local list = workspace:GetDescendants()
-	for i = 1, #list do
-		local obj = list[i]
-		local kind = classify(obj)
-		if kind == "gift" and doGift then
-			local root = rootOf(obj)
-			if root then addHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist) end
-		elseif kind == "trap" and doTrap then
-			local root = rootOf(obj)
-			if root then addHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist) end
+	elseif S.DumpLive and tick() - lastLiveLog > 0.8 then
+		local swinging, sn = isSwinging(info.char)
+		if swinging or info.dist <= range then
+			lastLiveLog = tick()
+			print(string.format("[BZX Live] killer=%s dist=%.1f swing=%s name=%s",
+				info.plr.Name, info.dist, tostring(swinging), tostring(sn)))
 		end
 	end
 end
 
--- live tracking: only new instances, never full rescan
-local function onDescendant(obj)
-	if not S.GiftChams and not S.TrapChams then return end
-	tryAdd(obj)
-end
+-- ----- Dumpers -----
+function RunCombatDump()
+	local lines = {}
+	local function L(s) lines[#lines + 1] = s end
+	L("=== BZX COMBAT DUMP ===")
+	L("time=" .. os.date("%Y-%m-%d %H:%M:%S"))
+	L("placeId=" .. tostring(game.PlaceId))
 
-workspace.DescendantAdded:Connect(function(obj)
-	-- defer one frame so Parent/Name settle
-	task.defer(onDescendant, obj)
-end)
+	local myChar = LP.Character
+	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+	L("localChar=" .. tostring(myChar and myChar:GetFullName()))
+	L("parryRange=" .. string.format("%.2f", parryRange()))
 
--- slow prune + distance text (cheap, no GetDescendants)
-local lastPrune = 0
-local function UpdateESPLight()
-	if not S.GiftChams and not S.TrapChams then return end
-	local now = tick()
-	local myPos = nil
-	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-	if hrp then myPos = hrp.Position end
-
-	if now - lastPrune >= 1.25 then
-		lastPrune = now
-		for inst, h in pairs(ActiveGift) do
-			if not inst.Parent or not h or not h.Parent then
-				destroyESP(ActiveGift, inst)
-			end
+	-- parry remotes
+	L("-- remotes --")
+	local remotes = findParryRemotes()
+	if #remotes == 0 then
+		L("parryRemotes=NONE")
+	else
+		for _, r in ipairs(remotes) do
+			L(string.format("remote class=%s path=%s", r.ClassName, r:GetFullName()))
 		end
-		for inst, h in pairs(ActiveTrap) do
-			if not inst.Parent or not h or not h.Parent then
-				destroyESP(ActiveTrap, inst)
+	end
+
+	-- own tools / backpack
+	L("-- local tools --")
+	local function dumpTools(container, label)
+		if not container then L(label .. "=nil") return end
+		for _, t in ipairs(container:GetChildren()) do
+			if t:IsA("Tool") or t:IsA("HopperBin") then
+				L(label .. " " .. t.ClassName .. " name=" .. t.Name)
 			end
 		end
 	end
+	dumpTools(myChar, "char")
+	dumpTools(LP:FindFirstChild("Backpack"), "backpack")
 
-	if not myPos then return end
-	if S.GiftChams and S.GiftShowDist then
-		for inst, h in pairs(ActiveGift) do
-			local rp = partOf(inst)
-			if rp then
-				local bb = rp:FindFirstChild("BZX_ESP_BB")
-				local lab = bb and bb:FindFirstChild("Label")
-				if lab then
-					lab.Text = string.format("GIFT  %.0fm", (rp.Position - myPos).Magnitude)
-					lab.TextColor3 = S.GiftCol
+	-- killers
+	L("-- killers --")
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr == LP then continue end
+		if isSurvivorTeam(plr) then continue end
+		local char = plr.Character
+		local dist = -1
+		if myHRP and char then
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			if hrp then dist = (hrp.Position - myHRP.Position).Magnitude end
+		end
+		L(string.format("killer name=%s display=%s team=%s dist=%.1f",
+			plr.Name, plr.DisplayName or "", tostring(plr.Team and plr.Team.Name), dist))
+		if char then
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local swinging, sn = isSwinging(char)
+			L("  swinging=" .. tostring(swinging) .. " reason=" .. tostring(sn))
+			for _, a in ipairs(listPlayingAnims(hum)) do
+				L(string.format("  anim name=%s id=%s t=%.2f len=%.2f", a.name, a.id, a.time or 0, a.len or 0))
+			end
+			for _, t in ipairs(char:GetChildren()) do
+				if t:IsA("Tool") then
+					L("  tool=" .. t.Name)
+				end
+			end
+			-- attributes
+			local ok, attrs = pcall(function() return char:GetAttributes() end)
+			if ok and attrs then
+				for k, v in pairs(attrs) do
+					L("  attr " .. tostring(k) .. "=" .. tostring(v))
+				end
+			end
+		else
+			L("  character=nil")
+		end
+	end
+
+	-- gui parry buttons
+	L("-- gui buttons --")
+	local pg = LP:FindFirstChild("PlayerGui")
+	if pg then
+		for _, gui in ipairs(pg:GetDescendants()) do
+			if gui:IsA("ImageButton") or gui:IsA("TextButton") then
+				local blob = (gui.Name .. " " .. (gui.Text or "")):lower()
+				if blob:find("parry", 1, true) or blob:find("dagger", 1, true) or blob:find("counter", 1, true) then
+					L("gui " .. gui:GetFullName() .. " text=" .. tostring(gui.Text))
 				end
 			end
 		end
 	end
-	if S.TrapChams and S.TrapShowDist then
-		for inst, h in pairs(ActiveTrap) do
-			local rp = partOf(inst)
-			if rp then
-				local bb = rp:FindFirstChild("BZX_ESP_BB")
-				local lab = bb and bb:FindFirstChild("Label")
-				if lab then
-					lab.Text = string.format("TRAP  %.0fm", (rp.Position - myPos).Magnitude)
-					lab.TextColor3 = S.TrapCol
+
+	local text = table.concat(lines, "\n")
+	print(text)
+	return text
+end
+
+function RunSpectatorDump()
+	local lines = {}
+	local function L(s) lines[#lines + 1] = s end
+	L("=== BZX SPECTATOR DUMP ===")
+	for _, p in ipairs(Players:GetPlayers()) do
+		local team = p.Team and p.Team.Name or "nil"
+		local char = p.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local hp = hum and hum.Health or -1
+		local ws = hum and hum.WalkSpeed or -1
+		L(string.format("%s | team=%s | char=%s | hp=%.1f | ws=%.1f",
+			p.Name, team, tostring(char ~= nil), hp, ws))
+		local ok, attrs = pcall(function() return p:GetAttributes() end)
+		if ok and attrs then
+			for k, v in pairs(attrs) do
+				L("  playerAttr " .. tostring(k) .. "=" .. tostring(v))
+			end
+		end
+		if char then
+			local ok2, a2 = pcall(function() return char:GetAttributes() end)
+			if ok2 and a2 then
+				for k, v in pairs(a2) do
+					L("  charAttr " .. tostring(k) .. "=" .. tostring(v))
 				end
+			end
+		end
+	end
+	-- gui spectator texts
+	local pg = LP:FindFirstChild("PlayerGui")
+	if pg then
+		L("-- gui --")
+		for _, gui in ipairs(pg:GetDescendants()) do
+			if gui:IsA("TextLabel") or gui:IsA("TextButton") then
+				local t = (gui.Text or ""):lower()
+				if t:find("spectat", 1, true) or t:find("watching", 1, true) or t:find("viewer", 1, true) then
+					L("gui " .. gui:GetFullName() .. " => " .. tostring(gui.Text))
+				end
+			end
+		end
+	end
+	local text = table.concat(lines, "\n")
+	print(text)
+	return text
+end
+
+function RunRemoteDump()
+	local lines = {}
+	local function L(s) lines[#lines + 1] = s end
+	L("=== BZX REMOTE DUMP ===")
+	local rs = game:GetService("ReplicatedStorage")
+	for _, d in ipairs(rs:GetDescendants()) do
+		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") then
+			L(d.ClassName .. " " .. d:GetFullName())
+		end
+	end
+	local text = table.concat(lines, "\n")
+	print(text)
+	return text
+end
+
+-- ----- Avatar copy / Accessories -----
+local WornAccessories = {}
+
+function CopyAvatarFromUserId(userId)
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		Notif("No character")
+		return
+	end
+	local desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+	hum:ApplyDescription(desc)
+	Notif("Avatar applied")
+end
+
+function CopyAvatarFromName(userName)
+	userName = tostring(userName):gsub("^%s+", ""):gsub("%s+$", "")
+	local userId = Players:GetUserIdFromNameAsync(userName)
+	CopyAvatarFromUserId(userId)
+end
+
+function WearAccessory(assetId, label)
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then error("no character") end
+
+	local model
+	local ok = pcall(function()
+		model = game:GetService("InsertService"):LoadAsset(assetId)
+	end)
+	if not ok or not model then
+		-- fallback GetObjects if available
+		if getobjects or GetObjects then
+			local fn = getobjects or GetObjects
+			local objs = fn("rbxassetid://" .. tostring(assetId))
+			model = objs and objs[1]
+		end
+	end
+	if not model then error("load failed " .. tostring(assetId)) end
+
+	local acc = model:FindFirstChildOfClass("Accessory") or model:FindFirstChildWhichIsA("Accoutrement")
+	if not acc then
+		-- wrap first BasePart handle as accessory-like
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("Accessory") then acc = d break end
+		end
+	end
+	if not acc then
+		model.Name = "BZX_Acc_" .. tostring(assetId)
+		model.Parent = char
+		WornAccessories[#WornAccessories + 1] = model
+		return
+	end
+	acc.Name = "BZX_Acc_" .. tostring(assetId)
+	acc.Parent = char
+	pcall(function() hum:AddAccessory(acc) end)
+	WornAccessories[#WornAccessories + 1] = acc
+	if model ~= acc and model.Parent == nil then
+		pcall(function() model:Destroy() end)
+	end
+end
+
+function ClearWornAccessories()
+	for _, a in ipairs(WornAccessories) do
+		pcall(function() a:Destroy() end)
+	end
+	table.clear(WornAccessories)
+	local char = LP.Character
+	if char then
+		for _, ch in ipairs(char:GetChildren()) do
+			if typeof(ch.Name) == "string" and ch.Name:find("BZX_Acc_", 1, true) == 1 then
+				pcall(function() ch:Destroy() end)
 			end
 		end
 	end
@@ -2616,9 +2831,7 @@ RS.RenderStepped:Connect(function(dt)
 	applyAimLock(dt)
 end)
 
--- ---------- Speed + Fly (physics step) ----------
-local speedParams = RaycastParams.new()
-speedParams.FilterType = Enum.RaycastFilterType.Exclude
+-- ---------- Fly (physics step) ----------
 
 RS.Heartbeat:Connect(function(dt)
 	local char = LP.Character
@@ -2656,20 +2869,6 @@ RS.Heartbeat:Connect(function(dt)
 		if flying then StopFly() end
 	end
 
-	if S.Speed and not S.Fly and hum and hrp and hum.Health > 0 and not hum.PlatformStand and not hum.Sit then
-		local dir = hum.MoveDirection
-		if dir.Magnitude > 0.1 and hum.WalkSpeed >= 4 then
-			local extra = S.SpeedVal - hum.WalkSpeed
-			if extra > 0 then
-				local step = extra * dt
-				speedParams.FilterDescendantsInstances = {char}
-				local hit = workspace:Raycast(hrp.Position, dir.Unit * (step + 2), speedParams)
-				if not hit then
-					hrp.CFrame = hrp.CFrame + dir.Unit * step
-				end
-			end
-		end
-	end
 end)
 
 -- ---------- Spectator detection ----------
@@ -2792,10 +2991,6 @@ UIS.InputBegan:Connect(function(i, p)
 		UIS.MouseIconEnabled = S.Cursor
 		UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
 		Notif(S.Cursor and "Cursor ON" or "Cursor OFF")
-	end
-	if i.KeyCode == Enum.KeyCode.L then
-		S.Speed = not S.Speed
-		Notif(S.Speed and "Speed ON" or "Speed OFF")
 	end
 	-- N: toggle Auto Skill Check
 	if i.KeyCode == Enum.KeyCode.N then
