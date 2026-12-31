@@ -2676,73 +2676,81 @@ local WornAccessories = {}
 function CopyAvatarFromUserId(userId)
 	userId = tonumber(userId)
 	if not userId then error("bad userId") end
+
 	local char = LP.Character
 	if not char then
 		char = LP.CharacterAdded:Wait()
 	end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if not hum then
-		hum = char:WaitForChild("Humanoid", 5)
+		hum = char:WaitForChild("Humanoid", 8)
 	end
 	if not hum then error("no humanoid") end
 
+	pcall(ClearWornAccessories)
+
+	-- Prefer engine-built model (loads accessories properly)
+	local model
+	local okM, errM = pcall(function()
+		model = Players:CreateHumanoidModelFromUserIdAsync(userId)
+	end)
+	if okM and model then
+		local srcHum = model:FindFirstChildOfClass("Humanoid")
+		if srcHum then
+			local okD, desc = pcall(function()
+				return srcHum:GetAppliedDescription()
+			end)
+			if okD and desc then
+				local applied = pcall(function()
+					hum:ApplyDescription(desc)
+				end)
+				if applied then
+					model:Destroy()
+					Notif("Avatar applied")
+					print("[BZX] CopyAvatar ApplyDescription OK userId=", userId)
+					return
+				end
+			end
+		end
+		-- Manual transfer accessories + clothes
+		local n = 0
+		for _, ch in ipairs(model:GetChildren()) do
+			if ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Accoutrement") then
+				local c = ch:Clone()
+				c.Name = "BZX_Acc_" .. c.Name
+				pcall(function() hum:AddAccessory(c) end)
+				if not c.Parent then c.Parent = char end
+				WornAccessories[#WornAccessories + 1] = c
+				n = n + 1
+			elseif ch:IsA("Shirt") or ch:IsA("Pants") or ch:IsA("ShirtGraphic") or ch:IsA("BodyColors") then
+				local old = char:FindFirstChildOfClass(ch.ClassName)
+				if old then old:Destroy() end
+				ch:Clone().Parent = char
+				n = n + 1
+			end
+		end
+		model:Destroy()
+		Notif("Avatar parts: " .. tostring(n))
+		print("[BZX] CopyAvatar manual transfer n=", n)
+		return
+	end
+
+	-- Fallback: HumanoidDescription from userId
 	local desc
 	local ok, err = pcall(function()
 		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
 	end)
 	if not ok or not desc then
-		error("description fetch failed: " .. tostring(err))
+		error("copy failed: " .. tostring(errM or err))
 	end
-
-	-- clear existing BZX accessories first
-	pcall(ClearWornAccessories)
-
 	local applied = pcall(function()
 		hum:ApplyDescription(desc)
 	end)
-	if applied then
-		Notif("Avatar applied")
-		return
+	if not applied then
+		error("ApplyDescription failed")
 	end
-
-	applied = pcall(function()
-		if hum.ApplyDescriptionReset then
-			hum:ApplyDescriptionReset(desc)
-		end
-	end)
-	if applied then
-		Notif("Avatar applied")
-		return
-	end
-
-	-- manual: body colors / scales + accessories
-	pcall(function()
-		local bc = char:FindFirstChildOfClass("BodyColors")
-		if bc then
-			bc.HeadColor3 = desc.HeadColor
-			bc.TorsoColor3 = desc.TorsoColor
-			bc.LeftArmColor3 = desc.LeftArmColor
-			bc.RightArmColor3 = desc.RightArmColor
-			bc.LeftLegColor3 = desc.LeftLegColor
-			bc.RightLegColor3 = desc.RightLegColor
-		end
-	end)
-
-	local slots = {
-		desc.HatAccessory, desc.HairAccessory, desc.FaceAccessory,
-		desc.NeckAccessory, desc.ShoulderAccessory, desc.FrontAccessory,
-		desc.BackAccessory, desc.WaistAccessory,
-	}
-	local n = 0
-	for _, csv in ipairs(slots) do
-		if type(csv) == "string" and csv ~= "" then
-			for id in string.gmatch(csv, "%d+") do
-				local okw = pcall(function() WearAccessory(tonumber(id), id) end)
-				if okw then n = n + 1 end
-			end
-		end
-	end
-	Notif(string.format("Avatar parts: %d", n))
+	Notif("Avatar applied")
+	print("[BZX] CopyAvatar description fallback OK")
 end
 
 function CopyAvatarFromName(userName)
@@ -2755,64 +2763,151 @@ function CopyAvatarFromName(userName)
 	if not ok or not userId then
 		error("user not found: " .. tostring(err))
 	end
+	print("[BZX] CopyAvatar name=", userName, "userId=", userId)
 	CopyAvatarFromUserId(userId)
 end
 
+local function resolveGetObjects()
+	local names = { "getobjects", "GetObjects", "getObjects" }
+	for i = 1, #names do
+		local n = names[i]
+		local fn
+		pcall(function() fn = rawget(_G, n) end)
+		if type(fn) == "function" then return fn end
+		pcall(function()
+			if getgenv then
+				local g = getgenv()
+				if type(g) == "table" then fn = g[n] end
+			end
+		end)
+		if type(fn) == "function" then return fn end
+		pcall(function()
+			if getrenv then
+				local g = getrenv()
+				if type(g) == "table" then fn = g[n] end
+			end
+		end)
+		if type(fn) == "function" then return fn end
+	end
+	-- game:GetObjects as method
+	local ok, fn = pcall(function()
+		return function(url)
+			return game:GetObjects(url)
+		end
+	end)
+	if ok then
+		-- probe
+		local ok2 = pcall(function()
+			-- don't actually call with bad id
+		end)
+		return function(url)
+			return game:GetObjects(url)
+		end
+	end
+	return nil
+end
+
+local _getObjectsFn = nil
 local function loadAssetModel(assetId)
 	assetId = tonumber(assetId)
 	if not assetId then return nil end
+	local url = "rbxassetid://" .. tostring(assetId)
 
-	-- 1) InsertService
-	local model
-	local ok = pcall(function()
-		model = game:GetService("InsertService"):LoadAsset(assetId)
-	end)
-	if ok and model then return model end
-
-	-- 2) executor getobjects (safe lookup only)
-	local fn = nil
-	pcall(function()
-		fn = rawget(_G, "getobjects") or rawget(_G, "GetObjects")
-	end)
-	if type(fn) ~= "function" then
-		pcall(function()
-			local env = getfenv and getfenv() or nil
-			if type(env) == "table" then
-				fn = rawget(env, "getobjects") or rawget(env, "GetObjects")
-			end
-		end)
+	-- 1) executor GetObjects
+	if not _getObjectsFn then
+		_getObjectsFn = resolveGetObjects() or false
 	end
-	if type(fn) == "function" then
-		local ok2, objs = pcall(fn, "rbxassetid://" .. tostring(assetId))
-		if ok2 and type(objs) == "table" and objs[1] then
+	if type(_getObjectsFn) == "function" then
+		local ok, objs = pcall(_getObjectsFn, url)
+		if ok and type(objs) == "table" and objs[1] then
+			print("[BZX] loadAsset GetObjects OK", assetId)
+			return objs[1]
+		end
+		ok, objs = pcall(_getObjectsFn, "rbxassetid://" .. tostring(assetId))
+		if ok and type(objs) == "table" and objs[1] then
 			return objs[1]
 		end
 	end
 
-	-- 3) game:GetObjects if present
-	local ok3, objs = pcall(function()
-		if typeof(game.GetObjects) == "function" then
-			return game:GetObjects("rbxassetid://" .. tostring(assetId))
-		end
+	-- 2) InsertService
+	local model
+	local ok = pcall(function()
+		model = game:GetService("InsertService"):LoadAsset(assetId)
 	end)
-	if ok3 and type(objs) == "table" and objs[1] then
-		return objs[1]
+	if ok and model then
+		print("[BZX] loadAsset InsertService OK", assetId)
+		return model
 	end
 
+	-- 3) some executors expose game.GetObjects directly
+	ok = pcall(function()
+		local objs = game:GetObjects(url)
+		if type(objs) == "table" then model = objs[1] end
+	end)
+	if model then
+		print("[BZX] loadAsset game:GetObjects OK", assetId)
+		return model
+	end
+
+	print("[BZX] loadAsset FAILED", assetId)
 	return nil
 end
 
 local function findAccessoryIn(model)
 	if not model then return nil end
-	if model:IsA("Accessory") or model:IsA("Accoutrement") then return model end
-	local a = model:FindFirstChildOfClass("Accessory") or model:FindFirstChildWhichIsA("Accoutrement", true)
-	if a then return a end
+	if model:IsA("Accessory") or model:IsA("Accoutrement") or model:IsA("Hat") then
+		return model
+	end
 	for _, d in ipairs(model:GetDescendants()) do
 		if d:IsA("Accessory") or d:IsA("Hat") or d:IsA("Accoutrement") then
 			return d
 		end
 	end
+	-- special: Folder/Model containing Handle
+	if model:FindFirstChild("Handle") then
+		return model
+	end
 	return nil
+end
+
+local function attachToCharacter(acc, char, hum)
+	acc.Name = "BZX_Acc_" .. tostring(acc.Name)
+	local ok = pcall(function()
+		hum:AddAccessory(acc)
+	end)
+	if acc.Parent == char or acc.Parent == hum.Parent then
+		return true
+	end
+	acc.Parent = char
+	local handle = acc:FindFirstChild("Handle")
+	if handle and handle:IsA("BasePart") then
+		handle.Anchored = false
+		handle.CanCollide = false
+		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+		if head then
+			-- remove existing welds that point nowhere
+			for _, w in ipairs(handle:GetChildren()) do
+				if w:IsA("Weld") or w:IsA("WeldConstraint") or w:IsA("ManualWeld") then
+					-- keep AccessoryWeld if present; else recreate
+				end
+			end
+			local aw = handle:FindFirstChild("AccessoryWeld")
+			if not aw then
+				local w = Instance.new("Weld")
+				w.Name = "AccessoryWeld"
+				w.Part0 = head
+				w.Part1 = handle
+				w.C0 = CFrame.new(0, 0.6, 0)
+				w.Parent = handle
+			else
+				pcall(function()
+					aw.Part0 = head
+					aw.Part1 = handle
+				end)
+			end
+		end
+	end
+	return acc.Parent == char
 end
 
 function WearAccessory(assetId, label)
@@ -2822,63 +2917,53 @@ function WearAccessory(assetId, label)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum then error("no character") end
 
+	print("[BZX] Wear start", assetId, label or "")
+
+	-- Path 1: load physical accessory
 	local model = loadAssetModel(assetId)
 	local acc = findAccessoryIn(model)
 	if acc then
 		local clone = acc:Clone()
-		clone.Name = "BZX_Acc_" .. tostring(assetId)
-		local okAdd = pcall(function()
-			hum:AddAccessory(clone)
-		end)
-		if not okAdd or not clone.Parent then
-			clone.Parent = char
-			-- try weld to head
-			local handle = clone:FindFirstChild("Handle")
-			local head = char:FindFirstChild("Head")
-			if handle and head and handle:IsA("BasePart") then
-				pcall(function()
-					handle.Anchored = false
-					handle.CanCollide = false
-					local w = Instance.new("Weld")
-					w.Part0 = head
-					w.Part1 = handle
-					w.C0 = CFrame.new(0, 0.5, 0)
-					w.Parent = handle
-				end)
-			end
+		if attachToCharacter(clone, char, hum) then
+			WornAccessories[#WornAccessories + 1] = clone
+			if model and model ~= acc then pcall(function() model:Destroy() end) end
+			print("[BZX] Wear physical OK", assetId)
+			return
 		end
+	end
+	if model and not acc then
+		local clone = model:Clone()
+		clone.Name = "BZX_Acc_" .. tostring(assetId)
+		clone.Parent = char
 		WornAccessories[#WornAccessories + 1] = clone
-		if model then pcall(function() model:Destroy() end) end
+		pcall(function() model:Destroy() end)
+		print("[BZX] Wear model parent OK", assetId)
 		return
 	end
 
-	if model then
-		-- parent whole model under character
-		model.Name = "BZX_Acc_" .. tostring(assetId)
-		model.Parent = char
-		WornAccessories[#WornAccessories + 1] = model
-		return
-	end
-
-	-- HumanoidDescription fallback (works when LoadAsset blocked)
-	local okDesc, errDesc = pcall(function()
-		local desc = hum:GetAppliedDescription()
-		local fields = {
-			"HatAccessory", "HairAccessory", "FaceAccessory",
-			"NeckAccessory", "ShoulderAccessory", "FrontAccessory",
-			"BackAccessory", "WaistAccessory",
-		}
-		for _, field in ipairs(fields) do
+	-- Path 2: HumanoidDescription single-slot try (hat / shoulder / back)
+	local slots = { "HatAccessory", "ShoulderAccessory", "BackAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory", "FrontAccessory", "WaistAccessory" }
+	local okAny = false
+	for _, field in ipairs(slots) do
+		local ok = pcall(function()
+			local desc = hum:GetAppliedDescription()
 			local cur = desc[field]
 			if type(cur) ~= "string" then cur = "" end
-			if not cur:find(tostring(assetId), 1, true) then
-				desc[field] = (cur == "" or cur == "0") and tostring(assetId) or (cur .. "," .. tostring(assetId))
-			end
+			-- set only this field to the asset (cleaner)
+			local test = hum:GetAppliedDescription()
+			test[field] = tostring(assetId)
+			hum:ApplyDescription(test)
+		end)
+		if ok then
+			okAny = true
+			print("[BZX] Wear description slot", field, assetId)
+			-- keep applied; don't loop all slots overwriting
+			break
 		end
-		hum:ApplyDescription(desc)
-	end)
-	if okDesc then return end
-	error("load failed " .. tostring(assetId) .. " / " .. tostring(errDesc))
+	end
+	if okAny then return end
+
+	error("wear failed (no GetObjects/InsertService and ApplyDescription blocked) id=" .. tostring(assetId))
 end
 
 function ClearWornAccessories()
@@ -2889,14 +2974,12 @@ function ClearWornAccessories()
 	local char = LP.Character
 	if char then
 		for _, ch in ipairs(char:GetChildren()) do
-			if typeof(ch.Name) == "string" and ch.Name:sub(1, 8) == "BZX_Acc_" then
+			if type(ch.Name) == "string" and ch.Name:sub(1, 8) == "BZX_Acc_" then
 				pcall(function() ch:Destroy() end)
 			end
 		end
 	end
-	-- also strip description extras we can't easily track — user can reset avatar
 end
-
 
 -- ---------- Gift / Trap Chams (event-driven) ----------
 local GIFT_KEYS = {
@@ -3022,12 +3105,12 @@ end
 
 function ClearGifts()
 	for inst in pairs(ActiveGift) do edestroyESP(ActiveGift, inst) end
-	table.clear(ActiveGift)
+	if table.clear then table.clear(ActiveGift) else for k in pairs(ActiveGift) do ActiveGift[k]=nil end end
 end
 
 function ClearTraps()
 	for inst in pairs(ActiveTrap) do edestroyESP(ActiveTrap, inst) end
-	table.clear(ActiveTrap)
+	if table.clear then table.clear(ActiveTrap) else for k in pairs(ActiveTrap) do ActiveTrap[k]=nil end end
 end
 
 function RefreshGiftColors()
@@ -3482,3 +3565,6 @@ UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavio
 Cam.FieldOfView = 70
 CurrentBuild = BuildVisuals
 BuildVisuals()
+
+print("[BZX] Hub loaded v2027-01-01d")
+Notif("BZX v2027-01-01d")
