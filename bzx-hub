@@ -1243,11 +1243,19 @@ function ApplyPerf()
 	ApplyBright()
 end
 
--- ---------- Headless / Korblox (R6 only) ----------
--- Classic R6 Korblox Deathspeaker leg (full bone mesh, no offset separation).
-local KORBLOX_R6_MESH = "101851696"
-local KORBLOX_R6_TEX  = "101851254"
-local OrigLegMesh = nil
+
+-- ---------- Headless / Korblox (any right-side leg) ----------
+-- Works on: classic R6 "Right Leg", R15 upper/lower/foot, package MeshParts,
+-- and weird legs like Tentacled (accessory / renamed mesh).
+-- Suspends while character is morphed into a Christmas gift.
+
+local KORBLOX_MESH = "101851696"
+local KORBLOX_TEX  = "101851254"
+local KORBLOX_MESH_URL = "http://www.roblox.com/asset/?id=" .. KORBLOX_MESH
+local KORBLOX_TEX_URL  = "http://www.roblox.com/asset/?id=" .. KORBLOX_TEX
+
+-- saved original meshes keyed by instance
+local OrigLegStore = {} -- [Instance] = { MeshId, TextureId, MeshType, Scale, Offset, Transparency, LocalTransparencyModifier, Class }
 
 local function Remember(inst, tag)
 	if not OrigVis[inst] then
@@ -1280,57 +1288,63 @@ local function RestoreVis(tag)
 	end
 end
 
-local function ClearKorbloxOverlay()
-	if KorbloxOverlay then
-		pcall(function() KorbloxOverlay:Destroy() end)
-		KorbloxOverlay = nil
+-- true when VD morphs the survivor into a pickup gift
+local function isGiftMorph(c)
+	if not c then return true end
+	local n = tostring(c.Name):lower()
+	if n:find("gift", 1, true) or n:find("present", 1, true) or n:find("kado", 1, true) then
+		return true
 	end
-	korbloxBone = nil
-	-- restore original SpecialMesh on Right Leg if we saved it
-	local c = LP.Character
-	local leg = c and c:FindFirstChild("Right Leg")
-	if leg and OrigLegMesh then
-		local sm = leg:FindFirstChildOfClass("SpecialMesh")
-		if sm then
-			pcall(function()
-				sm.MeshId = OrigLegMesh.MeshId
-				sm.TextureId = OrigLegMesh.TextureId
-				sm.MeshType = OrigLegMesh.MeshType
-				sm.Scale = OrigLegMesh.Scale
-				sm.Offset = OrigLegMesh.Offset or Vector3.zero
-			end)
-		end
-		leg.Transparency = 0
-		leg.LocalTransparencyModifier = 0
-	end
-	OrigLegMesh = nil
-	-- remove any CharacterMesh we added
-	if c then
-		for _, ch in ipairs(c:GetChildren()) do
-			if ch:IsA("CharacterMesh") and ch.Name == "BZX_KorbloxCM" then
-				ch:Destroy()
+	-- attribute flags some games set
+	local ok, attrs = pcall(function() return c:GetAttributes() end)
+	if ok and attrs then
+		for k, v in pairs(attrs) do
+			local kl = tostring(k):lower()
+			if kl:find("gift", 1, true) or kl:find("present", 1, true) or kl:find("morph", 1, true) then
+				if v == true or v == 1 or tostring(v):lower() == "true" or tostring(v):lower() == "gift" then
+					return true
+				end
 			end
 		end
 	end
-end
-
-local function IsR6(c)
-	return c:FindFirstChild("Right Leg") ~= nil and c:FindFirstChild("RightUpperLeg") == nil
-end
-
-local function EnforceKorbloxR6(c)
-	local leg = c:FindFirstChild("Right Leg")
-	if not leg or not leg:IsA("BasePart") then return false end
-
-	-- 1) Prefer editing the leg's own SpecialMesh (stays attached, correct size)
-	local sm = leg:FindFirstChildOfClass("SpecialMesh")
-	if not sm then
-		sm = Instance.new("SpecialMesh")
-		sm.Parent = leg
+	-- body gone / replaced by a tiny present model
+	local hasHumanoid = c:FindFirstChildOfClass("Humanoid") ~= nil
+	local hasHead = c:FindFirstChild("Head") ~= nil
+	local hasLeg = c:FindFirstChild("Right Leg") ~= nil
+		or c:FindFirstChild("RightUpperLeg") ~= nil
+		or c:FindFirstChild("RightLowerLeg") ~= nil
+	if hasHumanoid and not hasHead and not hasLeg then
+		-- likely a prop morph
+		return true
 	end
+	-- explicit gift child welded as the whole body
+	for _, ch in ipairs(c:GetChildren()) do
+		local cn = ch.Name:lower()
+		if (cn:find("gift", 1, true) or cn:find("present", 1, true)) and (ch:IsA("Model") or ch:IsA("BasePart") or ch:IsA("MeshPart")) then
+			-- if original limbs are hidden, treat as gift morph
+			local head = c:FindFirstChild("Head")
+			if head and (head.Transparency >= 1 or head.LocalTransparencyModifier >= 1) then
+				return true
+			end
+		end
+	end
+	return false
+end
 
-	if not OrigLegMesh then
-		OrigLegMesh = {
+local function storeOrig(part)
+	if OrigLegStore[part] then return end
+	local rec = {
+		Transparency = part.Transparency,
+		LocalTransparencyModifier = part.LocalTransparencyModifier,
+		Class = part.ClassName,
+	}
+	if part:IsA("MeshPart") then
+		rec.MeshId = part.MeshId
+		rec.TextureID = part.TextureID
+	end
+	local sm = part:FindFirstChildOfClass("SpecialMesh")
+	if sm then
+		rec.SM = {
 			MeshId = sm.MeshId,
 			TextureId = sm.TextureId,
 			MeshType = sm.MeshType,
@@ -1338,39 +1352,201 @@ local function EnforceKorbloxR6(c)
 			Offset = sm.Offset,
 		}
 	end
+	OrigLegStore[part] = rec
+end
 
+local function restoreOne(part)
+	local rec = OrigLegStore[part]
+	if not rec or not part.Parent then
+		OrigLegStore[part] = nil
+		return
+	end
+	pcall(function()
+		part.Transparency = rec.Transparency or 0
+		part.LocalTransparencyModifier = rec.LocalTransparencyModifier or 0
+		if part:IsA("MeshPart") and rec.MeshId then
+			part.MeshId = rec.MeshId
+			part.TextureID = rec.TextureID or ""
+		end
+		if rec.SM then
+			local sm = part:FindFirstChildOfClass("SpecialMesh")
+			if sm then
+				sm.MeshId = rec.SM.MeshId
+				sm.TextureId = rec.SM.TextureId
+				sm.MeshType = rec.SM.MeshType
+				sm.Scale = rec.SM.Scale
+				sm.Offset = rec.SM.Offset or Vector3.zero
+			end
+		end
+	end)
+	OrigLegStore[part] = nil
+end
+
+function ClearKorbloxOverlay()
+	if KorbloxOverlay then
+		pcall(function() KorbloxOverlay:Destroy() end)
+		KorbloxOverlay = nil
+	end
+	korbloxBone = nil
+
+	local c = LP.Character
+	-- restore every saved leg part
+	for part in pairs(OrigLegStore) do
+		restoreOne(part)
+	end
+	table.clear(OrigLegStore)
+
+	if c then
+		for _, ch in ipairs(c:GetChildren()) do
+			if ch:IsA("CharacterMesh") and (ch.Name == "BZX_KorbloxCM" or ch.Name:find("BZX_Korblox", 1, true)) then
+				ch:Destroy()
+			end
+		end
+		-- remove any overlay parts we parented
+		for _, d in ipairs(c:GetDescendants()) do
+			if d.Name == "BZX_KorbloxOverlay" or d.Name == "BZX_KorbloxHL" then
+				pcall(function() d:Destroy() end)
+			end
+		end
+	end
+end
+
+-- collect every instance that visually acts as a right leg
+local function collectRightLegs(c)
+	local out = {}
+	local seen = {}
+	local function add(p)
+		if p and not seen[p] and p:IsA("BasePart") then
+			seen[p] = true
+			out[#out + 1] = p
+		end
+	end
+
+	-- classic R6
+	add(c:FindFirstChild("Right Leg"))
+	-- R15
+	add(c:FindFirstChild("RightUpperLeg"))
+	add(c:FindFirstChild("RightLowerLeg"))
+	add(c:FindFirstChild("RightFoot"))
+
+	-- package / UGC / Tentacled style: any MeshPart or part whose name smells like right leg
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("BasePart") then
+			local n = d.Name:lower()
+			local isRight = n:find("right", 1, true) ~= nil
+			local isLeg = n:find("leg", 1, true) ~= nil
+				or n:find("foot", 1, true) ~= nil
+				or n:find("tentacle", 1, true) ~= nil
+				or n:find("tentacled", 1, true) ~= nil
+				or n:find("limb", 1, true) ~= nil
+			if isRight and isLeg then
+				add(d)
+			elseif n:find("tentacled", 1, true) or (n:find("tentacle", 1, true) and isRight) then
+				add(d)
+			end
+		end
+		-- accessories hanging off the leg
+		if d:IsA("Accessory") or d:IsA("Accoutrement") then
+			local n = d.Name:lower()
+			if n:find("tentacle", 1, true) or n:find("korblox", 1, true)
+				or (n:find("right", 1, true) and n:find("leg", 1, true)) then
+				local handle = d:FindFirstChild("Handle")
+				if handle then add(handle) end
+			end
+		end
+	end
+	return out
+end
+
+local function applyMeshToPart(part)
+	storeOrig(part)
+	if part:IsA("MeshPart") then
+		-- R15 / modern: swap MeshId directly
+		local ok = pcall(function()
+			part.MeshId = KORBLOX_MESH_URL
+			part.TextureID = KORBLOX_TEX_URL
+			part.Transparency = 0
+			part.LocalTransparencyModifier = 0
+		end)
+		return ok
+	end
+	-- R6 / classic: SpecialMesh on the part
+	local sm = part:FindFirstChildOfClass("SpecialMesh")
+	if not sm then
+		sm = Instance.new("SpecialMesh")
+		sm.Parent = part
+	end
 	local ok = pcall(function()
 		sm.MeshType = Enum.MeshType.FileMesh
-		sm.MeshId = "http://www.roblox.com/asset/?id=" .. KORBLOX_R6_MESH
-		sm.TextureId = "http://www.roblox.com/asset/?id=" .. KORBLOX_R6_TEX
+		sm.MeshId = KORBLOX_MESH_URL
+		sm.TextureId = KORBLOX_TEX_URL
 		sm.Scale = Vector3.new(1, 1, 1)
-		sm.Offset = Vector3.new(0, 0, 0)
+		sm.Offset = Vector3.zero
+		part.Transparency = 0
+		part.LocalTransparencyModifier = 0
 	end)
+	return ok
+end
 
-	if ok and (tostring(sm.MeshId):find(KORBLOX_R6_MESH, 1, true) or tostring(sm.MeshId):find("101851696", 1, true)) then
-		leg.Transparency = 0
-		leg.LocalTransparencyModifier = 0
-		return true
+local function EnforceKorblox(c)
+	if not c then return 0 end
+	if isGiftMorph(c) then
+		-- character is a gift prop — strip any leftover korblox visuals
+		ClearKorbloxOverlay()
+		return 0
 	end
 
-	-- fallback: CharacterMesh layer (same classic id)
-	local existing = c:FindFirstChild("BZX_KorbloxCM")
-	if not existing then
-		local cm = Instance.new("CharacterMesh")
-		cm.Name = "BZX_KorbloxCM"
-		cm.BodyPart = Enum.BodyPart.RightLeg
-		cm.MeshId = tonumber(KORBLOX_R6_MESH) or 0
-		pcall(function() cm.OverlayTextureId = tonumber(KORBLOX_R6_TEX) or 0 end)
-		cm.Parent = c
+	local legs = collectRightLegs(c)
+	if #legs == 0 then
+		-- last resort: CharacterMesh on RightLeg body part
+		local existing = c:FindFirstChild("BZX_KorbloxCM")
+		if not existing then
+			local cm = Instance.new("CharacterMesh")
+			cm.Name = "BZX_KorbloxCM"
+			cm.BodyPart = Enum.BodyPart.RightLeg
+			cm.MeshId = tonumber(KORBLOX_MESH) or 0
+			pcall(function() cm.OverlayTextureId = tonumber(KORBLOX_TEX) or 0 end)
+			cm.Parent = c
+		end
+		return existing and 1 or 1
 	end
-	leg.Transparency = 1
-	leg.LocalTransparencyModifier = 1
-	return true
+
+	local applied = 0
+	for _, leg in ipairs(legs) do
+		if applyMeshToPart(leg) then
+			applied = applied + 1
+		end
+	end
+
+	-- hide non-mesh accessories that still show the original tentacle look
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("Accessory") or d:IsA("Accoutrement") then
+			local n = d.Name:lower()
+			if n:find("tentacle", 1, true) or n:find("tentacled", 1, true) then
+				local handle = d:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					storeOrig(handle)
+					handle.Transparency = 1
+					handle.LocalTransparencyModifier = 1
+				end
+			end
+		end
+	end
+
+	return applied
 end
 
 local function EnforceVis()
 	local c = LP.Character
 	if not c then return 0 end
+
+	-- gift morph: no headless/korblox cosmetics
+	if isGiftMorph(c) then
+		ClearKorbloxOverlay()
+		RestoreVis("head")
+		return 0
+	end
+
 	local found = 0
 
 	if S.Headless then
@@ -1389,14 +1565,7 @@ local function EnforceVis()
 	end
 
 	if S.Korblox then
-		if IsR6(c) then
-			if EnforceKorbloxR6(c) then
-				found = 1
-			end
-		else
-			-- R15 not supported in this build
-			found = 0
-		end
+		found = EnforceKorblox(c)
 	end
 	return found
 end
@@ -1416,12 +1585,12 @@ function ApplyVis(verbose)
 	local found = EnforceVis()
 	if verbose then
 		if S.Korblox then
-			if not IsR6(LP.Character) then
-				Notif("Korblox: R6 only")
+			if isGiftMorph(LP.Character) then
+				Notif("Korblox: off (gift form)")
 			elseif found == 0 then
 				Notif("Korblox: gagal")
 			else
-				Notif("Korblox ON (R6)")
+				Notif("Korblox ON")
 			end
 		end
 	end
@@ -2313,11 +2482,15 @@ end
 
 -- ========== MAIN LOOP ==========
 RS.RenderStepped:Connect(function()
-	-- R6 Korblox: re-apply mesh every frame in case the game resets SpecialMesh
+	-- Korblox maintain (throttled inside Enforce path via gift check)
 	if S.Korblox then
 		local ch = LP.Character
-		if ch and IsR6(ch) then
-			pcall(EnforceKorbloxR6, ch)
+		if ch then
+			if isGiftMorph(ch) then
+				if next(OrigLegStore) or ch:FindFirstChild("BZX_KorbloxCM") then
+					ClearKorbloxOverlay()
+				end
+			end
 		end
 	end
 
