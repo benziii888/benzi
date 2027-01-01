@@ -16,7 +16,7 @@ local S = {
 	Stretch = false, StretchVal = 0.75,
 	FOVStretch = false, FOV = 90,
 	AutoSkill = false, Perfect = true,
-	Spectator = false,
+	Spectator = false, Speed = false, SpeedVal = 16,
 	Fly = false, FlySpeed = 50,
 	Particles = false, Graphics = false, Shadows = false,
 	FPSUnlock = false, FPSCap = 0,
@@ -32,8 +32,10 @@ local S = {
 	Cursor = true,
 	Panel = true,
 
-	-- Survivor: Auto Parry
+	-- Survivor: Auto Parry (ALL default OFF)
 	AutoParry = false,
+	ParrySens = 6,
+	ParryNeedSwing = true,
 	ParrySuccess = 100,
 	ParryRange = 14,
 	ParryLead = 0.18,
@@ -41,60 +43,49 @@ local S = {
 	ParryLate = 0.33,
 	FacingDot = 0.00,
 	ParrySend = "game",
-	LearnHit = true,
-	TryNewAnim = true,
-	ParryGamble = true,
-	SmartMode = true,
-	TryNewAtk = true,
-	DirGate = true,
+	LearnHit = false,
+	TryNewAnim = false,
+	ParryGamble = false,
+	SmartMode = false,
+	TryNewAtk = false,
+	DirGate = false,
 	Lateral = 7.0,
-	LearnWindow = true,
-	PingFPS = true,
+	LearnWindow = false,
+	PingFPS = false,
 	MinChance = 0.85,
-	AutoCal = true,
-	AnticipationPing = true,
+	AutoCal = false,
+	AnticipationPing = false,
 	AutoAnticipation = false,
 	AlwaysReady = false,
 	IgnoreStun = false,
 	FaceAfter = false,
 	EquipFirst = false,
 	EquipDist = 26,
-	DetectLunge = true,
-	LearnSignal = true,
-	Ring = true,
-	RingFill = true,
-	Ripple = true,
-	Cone = true,
-	ConeArc = true,
-	ColorSmooth = true,
-	ThroughWalls = true,
+	DetectLunge = false,
+	LearnSignal = false,
+	Ring = false,
+	RingFill = false,
+	Ripple = false,
+	Cone = false,
+	ConeArc = false,
+	ColorSmooth = false,
+	ThroughWalls = false,
 	RingThick = 0.45,
-	DumpLive = false,
-	-- legacy aliases kept so old configs do not nil
-	ParrySens = 6,
-	ParryNeedSwing = true,
 	Circle = false,
 	CircleSize = 5,
+	DumpLive = false,
 
 	-- Killer: Aim Lock (M2 Hidden)
 	AimLock = false,
 	AimSmooth = 8,
 	AimFOV = 180,
 	AimPart = "Head",
-
-	-- Gift / Trap Chams (event-driven, low CPU)
-	GiftChams = false,
-	GiftCol = Color3.fromRGB(255, 60, 60),
-	GiftShowDist = true,
-	TrapChams = false,
-	TrapCol = Color3.fromRGB(255, 140, 0),
-	TrapShowDist = true,
 }
 
 local flying, flyBV, flyBG = false, nil, nil
 local flyVel = Vector3.zero
 local isSkill, lastSkill = false, 0
-local ActiveK, ActiveS, ActiveGift, ActiveTrap = {}, {}, {}, {}
+local ActiveK, ActiveS = {}, {}
 local ConfigFolder = "BZX_Configs"
 local ConfigNameBox
 local lastCamCF = nil
@@ -895,25 +886,9 @@ local function BuildVisuals()
 	Toggle("Custom Red Light", S.RedLight, function(v) S.RedLight = v end)
 	ColorPicker("Red Light Color", S.RedLightCol, function(c) S.RedLightCol = c end)
 
-	Section("GIFT CHAMS")
-	Toggle("Gift Chams", S.GiftChams, function(v)
-		S.GiftChams = v
-		if v then ScanWorldOnce("gift") else ClearGifts() end
-		Notif(v and "Gift Chams ON" or "Gift Chams OFF")
-	end)
-	ColorPicker("Gift Color", S.GiftCol, function(c) S.GiftCol = c RefreshGiftColors() end)
-	Toggle("Gift Distance", S.GiftShowDist, function(v) S.GiftShowDist = v end)
-
-	Section("TRAP CHAMS")
-	Toggle("Trap Chams (Butcher)", S.TrapChams, function(v)
-		S.TrapChams = v
-		if v then ScanWorldOnce("trap") else ClearTraps() end
-		Notif(v and "Trap Chams ON" or "Trap Chams OFF")
-	end)
-	ColorPicker("Trap Color", S.TrapCol, function(c) S.TrapCol = c RefreshTrapColors() end)
-	Toggle("Trap Distance", S.TrapShowDist, function(v) S.TrapShowDist = v end)
-
 	Section("MOVEMENT")
+	Toggle("Speed Hack", S.Speed, function(v) S.Speed = v end)
+	Slider("Speed", 16, 120, S.SpeedVal, function(v) S.SpeedVal = v end)
 	Toggle("Fly", S.Fly, function(v) S.Fly = v if not v then StopFly() end end)
 	Slider("Fly Speed", 20, 120, S.FlySpeed, function(v) S.FlySpeed = v end)
 
@@ -986,6 +961,7 @@ local function BuildSurvivor()
 		Notif(v and "Auto Parry ON" or "Auto Parry OFF")
 	end)
 	Slider("Parry sukses %", 1, 100, S.ParrySuccess, function(v) S.ParrySuccess = math.floor(v + 0.5) end)
+	Slider("Sensitivity", 1, 10, S.ParrySens, function(v) S.ParrySens = v end)
 
 	Section("PENGATURAN PARRY")
 	Slider("Jangkauan parry (stud)", 4, 30, S.ParryRange, function(v) S.ParryRange = v end)
@@ -995,19 +971,11 @@ local function BuildSurvivor()
 	Slider("Sudut depan killer (dot)", -1, 1, S.FacingDot, function(v) S.FacingDot = v end, true)
 
 	Section("CARA KIRIM PARRY")
-	Btn("Kirim: game (ParryClient asli)", function()
-		S.ParrySend = "game"
-		Notif("Parry send: game")
-	end)
-	Btn("Kirim: input", function()
-		S.ParrySend = "input"
-		Notif("Parry send: input")
-	end)
-	Btn("Kirim: remote", function()
-		S.ParrySend = "remote"
-		Notif("Parry send: remote")
-	end)
+	Btn("Kirim: game (ParryClient)", function() S.ParrySend = "game" Notif("send: game") end)
+	Btn("Kirim: input", function() S.ParrySend = "input" Notif("send: input") end)
+	Btn("Kirim: remote", function() S.ParrySend = "remote" Notif("send: remote") end)
 
+	Toggle("Require Swing", S.ParryNeedSwing, function(v) S.ParryNeedSwing = v end)
 	Toggle("Belajar waktu kena", S.LearnHit, function(v) S.LearnHit = v end)
 	Toggle("Coba animasi baru", S.TryNewAnim, function(v) S.TryNewAnim = v end)
 	Toggle("Parry antisipasi (judi)", S.ParryGamble, function(v) S.ParryGamble = v end)
@@ -1028,39 +996,9 @@ local function BuildSurvivor()
 	Slider("Jarak equip duluan", 8, 40, S.EquipDist, function(v) S.EquipDist = v end)
 	Toggle("Deteksi lunge", S.DetectLunge, function(v) S.DetectLunge = v end)
 	Toggle("Belajar dari sinyal serangan", S.LearnSignal, function(v) S.LearnSignal = v end)
-	Btn("Reset semua pengaturan parry", function()
-		S.ParrySuccess = 100
-		S.ParryRange = 14
-		S.ParryLead = 0.18
-		S.ParryEarly = 0
-		S.ParryLate = 0.33
-		S.FacingDot = 0
-		S.ParrySend = "game"
-		S.LearnHit = true
-		S.TryNewAnim = true
-		S.ParryGamble = true
-		S.SmartMode = true
-		S.TryNewAtk = true
-		S.DirGate = true
-		S.Lateral = 7
-		S.LearnWindow = true
-		S.PingFPS = true
-		S.MinChance = 0.85
-		S.AutoCal = true
-		S.AnticipationPing = true
-		S.AutoAnticipation = false
-		S.AlwaysReady = false
-		S.IgnoreStun = false
-		S.FaceAfter = false
-		S.EquipFirst = false
-		S.EquipDist = 26
-		S.DetectLunge = true
-		S.LearnSignal = true
-		Notif("Parry settings reset")
-		if CurrentBuild == BuildSurvivor then CurrentBuild() end
-	end)
 
 	Section("CINCIN DAN KERUCUT")
+	Toggle("Circle / Cincin", S.Circle, function(v) S.Circle = v end)
 	Toggle("Cincin dan garis killer", S.Ring, function(v) S.Ring = v end)
 	Toggle("Isi cincin", S.RingFill, function(v) S.RingFill = v end)
 	Toggle("Riak saat killer masuk", S.Ripple, function(v) S.Ripple = v end)
@@ -1069,56 +1007,49 @@ local function BuildSurvivor()
 	Toggle("Warna pindah halus", S.ColorSmooth, function(v) S.ColorSmooth = v end)
 	Toggle("Tembus tembok", S.ThroughWalls, function(v) S.ThroughWalls = v end)
 	Slider("Tebal cincin", 0.05, 1.5, S.RingThick, function(v) S.RingThick = v end, true)
+	Slider("Circle Size", 1, 10, S.CircleSize, function(v) S.CircleSize = v end)
 
-	Section("DUMPER")
-	Btn("Dump Combat (Killer/Swing/Remotes)", function()
-		local text = RunCombatDump()
-		pcall(function()
-			if setclipboard then setclipboard(text)
-			elseif toclipboard then toclipboard(text) end
-		end)
-		Notif("Combat dump copied")
-	end)
-	Btn("Dump Spectator", function()
-		local text = RunSpectatorDump()
-		pcall(function()
-			if setclipboard then setclipboard(text)
-			elseif toclipboard then toclipboard(text) end
-		end)
-		Notif("Spectator dump copied")
-	end)
-	Btn("Dump All Remotes", function()
-		local text = RunRemoteDump()
-		pcall(function()
-			if setclipboard then setclipboard(text)
-			elseif toclipboard then toclipboard(text) end
-		end)
-		Notif("Remotes dump copied")
-	end)
-	Toggle("Live Dump Monitor", S.DumpLive, function(v)
-		S.DumpLive = v
-		Notif(v and "Live dump ON (F9 console)" or "Live dump OFF")
-	end)
-
-	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
-end
-
-local function BuildKiller()
-	Clear()
-	Section("AIM LOCK — HIDDEN ONLY")
-	Toggle("Aim Lock", S.AimLock, function(v)
-		S.AimLock = v
-		Notif(v and "Aim Lock ON (Hidden)" or "Aim Lock OFF")
-	end)
-	Slider("Smoothness", 1, 20, S.AimSmooth, function(v) S.AimSmooth = v end)
-	Slider("FOV", 30, 360, S.AimFOV, function(v) S.AimFOV = v end)
-	Btn("Target: Head", function()
-		S.AimPart = "Head"
-		Notif("Target Head")
-	end)
-	Btn("Target: Torso", function()
-		S.AimPart = "HumanoidRootPart"
-		Notif("Target Torso")
+	Btn("Reset semua pengaturan parry", function()
+		S.AutoParry = false
+		S.ParrySuccess = 100
+		S.ParryRange = 14
+		S.ParryLead = 0.18
+		S.ParryEarly = 0
+		S.ParryLate = 0.33
+		S.FacingDot = 0
+		S.ParrySend = "game"
+		S.ParryNeedSwing = true
+		S.LearnHit = false
+		S.TryNewAnim = false
+		S.ParryGamble = false
+		S.SmartMode = false
+		S.TryNewAtk = false
+		S.DirGate = false
+		S.Lateral = 7
+		S.LearnWindow = false
+		S.PingFPS = false
+		S.MinChance = 0.85
+		S.AutoCal = false
+		S.AnticipationPing = false
+		S.AutoAnticipation = false
+		S.AlwaysReady = false
+		S.IgnoreStun = false
+		S.FaceAfter = false
+		S.EquipFirst = false
+		S.EquipDist = 26
+		S.DetectLunge = false
+		S.LearnSignal = false
+		S.Circle = false
+		S.Ring = false
+		S.RingFill = false
+		S.Ripple = false
+		S.Cone = false
+		S.ConeArc = false
+		S.ColorSmooth = false
+		S.ThroughWalls = false
+		S.RingThick = 0.45
+		Notif("Parry reset (semua OFF)")
+		if CurrentBuild == BuildSurvivor then CurrentBuild() end
 	end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
@@ -1134,7 +1065,7 @@ local function BuildAvatar()
 	box.BackgroundTransparency = T.RowT
 	box.BorderSizePixel = 0
 	box.Text = ""
-	box.PlaceholderText = "Username..."
+	box.PlaceholderText = "Username atau UserId..."
 	box.PlaceholderColor3 = T.SubText
 	box.TextColor3 = T.Text
 	box.TextSize = 13
@@ -1161,7 +1092,7 @@ local function BuildAvatar()
 			end)
 			if not ok then
 				warn("[BZX] CopyAvatar:", err)
-				Notif("Copy gagal")
+				Notif("Copy gagal: " .. tostring(err):sub(1, 40))
 			end
 		end)
 	end)
@@ -1181,133 +1112,57 @@ local function BuildAvatar()
 			end
 		end)
 	end)
+	Btn("Clear Avatar Visual", function()
+		pcall(ClearAvatarVisual)
+		Notif("Avatar visual cleared")
+	end)
+
+	Section("ACCESSORIES (limited)")
+	local ACC_LIST = {
+		{215718515, "Fiery Horns"},
+		{74891470, "Frozen Horns"},
+		{128217885, "Fall Fairy"},
+		{226189871, "St Patrick Fairy"},
+		{141742418, "Winter Fairy"},
+		{150381051, "Valkyrie"},
+		{1180433861, "Dusekkar"},
+	}
+	for _, item in ipairs(ACC_LIST) do
+		local id, label = item[1], item[2]
+		Btn("Wear " .. label, function()
+			task.spawn(function()
+				local ok, err = pcall(function()
+					WearAccessory(id, label)
+				end)
+				if ok then Notif("Worn " .. label)
+				else Notif("Wear fail"); warn("[BZX] Wear", err) end
+			end)
+		end)
+	end
+	Btn("Clear Worn Accessories", function()
+		pcall(ClearWornAccessories)
+		Notif("Accessories cleared")
+	end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
 end
 
-local function BuildAccessories()
+local function BuildKiller()
 	Clear()
-	Section("LIMITED / EFFECT")
-
-	-- items matched to your screenshots + classic effect limiteds
-	local list = {
-		{name = "8-Bit Golden Horns", id = 105655471579228, tip = "pixel gold + aura"},
-		{name = "Fiery Horns (Netherworld)", id = 215718515, tip = "fire horns"},
-		{name = "Frozen Horns (Frigid)", id = 74891470, tip = "ice horns"},
-		{name = "Fall Fairy", id = 128217885, tip = "orange fairy"},
-		{name = "St Patrick Fairy", id = 226189871, tip = "green fairy hat"},
-		{name = "Winter Fairy", id = 141742418, tip = "ice fairy"},
-		{name = "Spring Fairy", id = 150381051, tip = "spring fairy"},
-		{name = "Sparkle Time Valkyrie", id = 1180433861, tip = "valk"},
-		{name = "Dusekkar", id = 1474657, tip = "pumpkin"},
-		{name = "Fiery Horns UGC", id = 17885082773, tip = "fire ugc"},
-	}
-
-	for _, item in ipairs(list) do
-		local row = Instance.new("Frame")
-		row.Name = item.name
-		row.Size = UDim2.new(1, -6, 0, 64)
-		row.BackgroundColor3 = T.Row
-		row.BackgroundTransparency = T.RowT
-		row.BorderSizePixel = 0
-		row.Parent = Content
-		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
-
-		local thumb = Instance.new("ImageLabel")
-		thumb.Size = UDim2.new(0, 52, 0, 52)
-		thumb.Position = UDim2.new(0, 6, 0.5, -26)
-		thumb.BackgroundColor3 = Color3.fromRGB(30, 30, 34)
-		thumb.BorderSizePixel = 0
-		thumb.ScaleType = Enum.ScaleType.Fit
-		thumb.Image = "rbxthumb://type=Asset&id=" .. tostring(item.id) .. "&w=150&h=150"
-		thumb.Parent = row
-		Instance.new("UICorner", thumb).CornerRadius = UDim.new(0, 6)
-
-		local title = Instance.new("TextLabel")
-		title.Size = UDim2.new(1, -140, 0, 22)
-		title.Position = UDim2.new(0, 66, 0, 10)
-		title.BackgroundTransparency = 1
-		title.Text = item.name
-		title.TextColor3 = T.Text
-		title.TextSize = 13
-		title.Font = Enum.Font.GothamMedium
-		title.TextXAlignment = Enum.TextXAlignment.Left
-		title.Parent = row
-
-		local sub = Instance.new("TextLabel")
-		sub.Size = UDim2.new(1, -140, 0, 18)
-		sub.Position = UDim2.new(0, 66, 0, 32)
-		sub.BackgroundTransparency = 1
-		sub.Text = tostring(item.id) .. "  ·  " .. (item.tip or "")
-		sub.TextColor3 = T.SubText
-		sub.TextSize = 11
-		sub.Font = Enum.Font.Gotham
-		sub.TextXAlignment = Enum.TextXAlignment.Left
-		sub.Parent = row
-
-		local wear = Instance.new("TextButton")
-		wear.Size = UDim2.new(0, 56, 0, 28)
-		wear.Position = UDim2.new(1, -64, 0.5, -14)
-		wear.BackgroundColor3 = T.Accent
-		wear.Text = "Wear"
-		wear.TextColor3 = Color3.fromRGB(20, 20, 22)
-		wear.TextSize = 12
-		wear.Font = Enum.Font.GothamBold
-		wear.AutoButtonColor = false
-		wear.BorderSizePixel = 0
-		wear.Parent = row
-		Instance.new("UICorner", wear).CornerRadius = UDim.new(0, 6)
-		wear.MouseButton1Click:Connect(function()
-			task.spawn(function()
-				local ok, err = pcall(function()
-					WearAccessory(item.id, item.name)
-				end)
-				if ok then
-					Notif("Worn: " .. item.name)
-				else
-					warn("[BZX] Wear:", err)
-					Notif("Gagal: " .. tostring(err):sub(1, 40))
-				end
-			end)
-		end)
-	end
-
-	Section("CUSTOM ASSET ID")
-	local idBox = Instance.new("TextBox")
-	idBox.Name = "AssetId"
-	idBox.Size = UDim2.new(1, -6, 0, 44)
-	idBox.BackgroundColor3 = T.Row
-	idBox.BackgroundTransparency = T.RowT
-	idBox.BorderSizePixel = 0
-	idBox.Text = ""
-	idBox.PlaceholderText = "Asset ID..."
-	idBox.PlaceholderColor3 = T.SubText
-	idBox.TextColor3 = T.Text
-	idBox.TextSize = 13
-	idBox.Font = Enum.Font.GothamMedium
-	idBox.TextXAlignment = Enum.TextXAlignment.Left
-	idBox.ClearTextOnFocus = false
-	idBox.Parent = Content
-	Instance.new("UICorner", idBox).CornerRadius = UDim.new(0, 8)
-	do
-		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 14)
-		pad.Parent = idBox
-	end
-	Btn("Wear Custom ID", function()
-		local id = tonumber(idBox.Text)
-		if not id then Notif("ID invalid") return end
-		task.spawn(function()
-			local ok, err = pcall(function()
-				WearAccessory(id, tostring(id))
-			end)
-			Notif(ok and ("Worn " .. id) or ("Gagal: " .. tostring(err):sub(1, 32)))
-			if not ok then warn("[BZX] Wear:", err) end
-		end)
+	Section("AIM LOCK — HIDDEN ONLY")
+	Toggle("Aim Lock", S.AimLock, function(v)
+		S.AimLock = v
+		Notif(v and "Aim Lock ON (Hidden)" or "Aim Lock OFF")
 	end)
-	Btn("Clear BZX Accessories", function()
-		ClearWornAccessories()
-		Notif("Accessories cleared")
+	Slider("Smoothness", 1, 20, S.AimSmooth, function(v) S.AimSmooth = v end)
+	Slider("FOV", 30, 360, S.AimFOV, function(v) S.AimFOV = v end)
+	Btn("Target: Head", function()
+		S.AimPart = "Head"
+		Notif("Target Head")
+	end)
+	Btn("Target: Torso", function()
+		S.AimPart = "HumanoidRootPart"
+		Notif("Target Torso")
 	end)
 
 	Content.CanvasSize = UDim2.new(0, 0, 0, Layout.AbsoluteContentSize.Y + 12)
@@ -1405,7 +1260,7 @@ end
 
 local function Tab(txt, y, name, icon)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, 0, 0, 32)
+	b.Size = UDim2.new(1, 0, 0, 38)
 	b.Position = UDim2.new(0, 0, 0, y)
 	b.BackgroundColor3 = T.Row
 	b.BackgroundTransparency = 1
@@ -1461,9 +1316,8 @@ local function Tab(txt, y, name, icon)
 		elseif name == "P" then CurrentBuild = BuildPerf
 		elseif name == "S" then CurrentBuild = BuildSkill
 		elseif name == "U" then CurrentBuild = BuildSurvivor
-		elseif name == "K" then CurrentBuild = BuildKiller
 		elseif name == "A" then CurrentBuild = BuildAvatar
-		elseif name == "X" then CurrentBuild = BuildAccessories
+		elseif name == "K" then CurrentBuild = BuildKiller
 		elseif name == "G" then CurrentBuild = BuildConfig end
 		CurrentBuild()
 		SetActiveTab(b)
@@ -1471,15 +1325,14 @@ local function Tab(txt, y, name, icon)
 	return b
 end
 
-SetActiveTab(Tab("Visuals", 42, "V", "👁"))
-Tab("Camera", 76, "C", "🎥")
-Tab("Performance", 110, "P", "⚙")
-Tab("Skill", 144, "S", "⚔")
-Tab("Survivor", 178, "U", "🛡")
-Tab("Killer", 212, "K", "🗡")
-Tab("Avatar", 246, "A", "👤")
-Tab("Accessories", 280, "X", "👑")
-Tab("Config", 314, "G", "💾")
+SetActiveTab(Tab("Visuals", 46, "V", "👁"))
+Tab("Camera", 90, "C", "🎥")
+Tab("Performance", 134, "P", "⚙")
+Tab("Skill", 178, "S", "⚔")
+Tab("Survivor", 222, "U", "🛡")
+Tab("Avatar", 266, "A", "👤")
+Tab("Killer", 310, "K", "🗡")
+Tab("Config", 354, "G", "💾")
 
 -- ========== FUNCTIONS ==========
 function Notif(t)
@@ -1581,19 +1434,11 @@ function ApplyPerf()
 	ApplyBright()
 end
 
-
--- ---------- Headless / Korblox (any right-side leg) ----------
--- Works on: classic R6 "Right Leg", R15 upper/lower/foot, package MeshParts,
--- and weird legs like Tentacled (accessory / renamed mesh).
--- Suspends while character is morphed into a Christmas gift.
-
-local KORBLOX_MESH = "101851696"
-local KORBLOX_TEX  = "101851254"
-local KORBLOX_MESH_URL = "http://www.roblox.com/asset/?id=" .. KORBLOX_MESH
-local KORBLOX_TEX_URL  = "http://www.roblox.com/asset/?id=" .. KORBLOX_TEX
-
--- saved original meshes keyed by instance
-local OrigLegStore = {} -- [Instance] = { MeshId, TextureId, MeshType, Scale, Offset, Transparency, LocalTransparencyModifier, Class }
+-- ---------- Headless / Korblox (R6 only) ----------
+-- Classic R6 Korblox Deathspeaker leg (full bone mesh, no offset separation).
+local KORBLOX_R6_MESH = "101851696"
+local KORBLOX_R6_TEX  = "101851254"
+local OrigLegMesh = nil
 
 local function Remember(inst, tag)
 	if not OrigVis[inst] then
@@ -1626,63 +1471,57 @@ local function RestoreVis(tag)
 	end
 end
 
--- true when VD morphs the survivor into a pickup gift
-local function isGiftMorph(c)
-	if not c then return true end
-	local n = tostring(c.Name):lower()
-	if n:find("gift", 1, true) or n:find("present", 1, true) or n:find("kado", 1, true) then
-		return true
+local function ClearKorbloxOverlay()
+	if KorbloxOverlay then
+		pcall(function() KorbloxOverlay:Destroy() end)
+		KorbloxOverlay = nil
 	end
-	-- attribute flags some games set
-	local ok, attrs = pcall(function() return c:GetAttributes() end)
-	if ok and attrs then
-		for k, v in pairs(attrs) do
-			local kl = tostring(k):lower()
-			if kl:find("gift", 1, true) or kl:find("present", 1, true) or kl:find("morph", 1, true) then
-				if v == true or v == 1 or tostring(v):lower() == "true" or tostring(v):lower() == "gift" then
-					return true
-				end
+	korbloxBone = nil
+	-- restore original SpecialMesh on Right Leg if we saved it
+	local c = LP.Character
+	local leg = c and c:FindFirstChild("Right Leg")
+	if leg and OrigLegMesh then
+		local sm = leg:FindFirstChildOfClass("SpecialMesh")
+		if sm then
+			pcall(function()
+				sm.MeshId = OrigLegMesh.MeshId
+				sm.TextureId = OrigLegMesh.TextureId
+				sm.MeshType = OrigLegMesh.MeshType
+				sm.Scale = OrigLegMesh.Scale
+				sm.Offset = OrigLegMesh.Offset or Vector3.zero
+			end)
+		end
+		leg.Transparency = 0
+		leg.LocalTransparencyModifier = 0
+	end
+	OrigLegMesh = nil
+	-- remove any CharacterMesh we added
+	if c then
+		for _, ch in ipairs(c:GetChildren()) do
+			if ch:IsA("CharacterMesh") and ch.Name == "BZX_KorbloxCM" then
+				ch:Destroy()
 			end
 		end
 	end
-	-- body gone / replaced by a tiny present model
-	local hasHumanoid = c:FindFirstChildOfClass("Humanoid") ~= nil
-	local hasHead = c:FindFirstChild("Head") ~= nil
-	local hasLeg = c:FindFirstChild("Right Leg") ~= nil
-		or c:FindFirstChild("RightUpperLeg") ~= nil
-		or c:FindFirstChild("RightLowerLeg") ~= nil
-	if hasHumanoid and not hasHead and not hasLeg then
-		-- likely a prop morph
-		return true
-	end
-	-- explicit gift child welded as the whole body
-	for _, ch in ipairs(c:GetChildren()) do
-		local cn = ch.Name:lower()
-		if (cn:find("gift", 1, true) or cn:find("present", 1, true)) and (ch:IsA("Model") or ch:IsA("BasePart") or ch:IsA("MeshPart")) then
-			-- if original limbs are hidden, treat as gift morph
-			local head = c:FindFirstChild("Head")
-			if head and (head.Transparency >= 1 or head.LocalTransparencyModifier >= 1) then
-				return true
-			end
-		end
-	end
-	return false
 end
 
-local function storeOrig(part)
-	if OrigLegStore[part] then return end
-	local rec = {
-		Transparency = part.Transparency,
-		LocalTransparencyModifier = part.LocalTransparencyModifier,
-		Class = part.ClassName,
-	}
-	if part:IsA("MeshPart") then
-		rec.MeshId = part.MeshId
-		rec.TextureID = part.TextureID
+local function IsR6(c)
+	return c:FindFirstChild("Right Leg") ~= nil and c:FindFirstChild("RightUpperLeg") == nil
+end
+
+local function EnforceKorbloxR6(c)
+	local leg = c:FindFirstChild("Right Leg")
+	if not leg or not leg:IsA("BasePart") then return false end
+
+	-- 1) Prefer editing the leg's own SpecialMesh (stays attached, correct size)
+	local sm = leg:FindFirstChildOfClass("SpecialMesh")
+	if not sm then
+		sm = Instance.new("SpecialMesh")
+		sm.Parent = leg
 	end
-	local sm = part:FindFirstChildOfClass("SpecialMesh")
-	if sm then
-		rec.SM = {
+
+	if not OrigLegMesh then
+		OrigLegMesh = {
 			MeshId = sm.MeshId,
 			TextureId = sm.TextureId,
 			MeshType = sm.MeshType,
@@ -1690,201 +1529,39 @@ local function storeOrig(part)
 			Offset = sm.Offset,
 		}
 	end
-	OrigLegStore[part] = rec
-end
 
-local function restoreOne(part)
-	local rec = OrigLegStore[part]
-	if not rec or not part.Parent then
-		OrigLegStore[part] = nil
-		return
-	end
-	pcall(function()
-		part.Transparency = rec.Transparency or 0
-		part.LocalTransparencyModifier = rec.LocalTransparencyModifier or 0
-		if part:IsA("MeshPart") and rec.MeshId then
-			part.MeshId = rec.MeshId
-			part.TextureID = rec.TextureID or ""
-		end
-		if rec.SM then
-			local sm = part:FindFirstChildOfClass("SpecialMesh")
-			if sm then
-				sm.MeshId = rec.SM.MeshId
-				sm.TextureId = rec.SM.TextureId
-				sm.MeshType = rec.SM.MeshType
-				sm.Scale = rec.SM.Scale
-				sm.Offset = rec.SM.Offset or Vector3.zero
-			end
-		end
-	end)
-	OrigLegStore[part] = nil
-end
-
-function ClearKorbloxOverlay()
-	if KorbloxOverlay then
-		pcall(function() KorbloxOverlay:Destroy() end)
-		KorbloxOverlay = nil
-	end
-	korbloxBone = nil
-
-	local c = LP.Character
-	-- restore every saved leg part
-	for part in pairs(OrigLegStore) do
-		restoreOne(part)
-	end
-	table.clear(OrigLegStore)
-
-	if c then
-		for _, ch in ipairs(c:GetChildren()) do
-			if ch:IsA("CharacterMesh") and (ch.Name == "BZX_KorbloxCM" or ch.Name:find("BZX_Korblox", 1, true)) then
-				ch:Destroy()
-			end
-		end
-		-- remove any overlay parts we parented
-		for _, d in ipairs(c:GetDescendants()) do
-			if d.Name == "BZX_KorbloxOverlay" or d.Name == "BZX_KorbloxHL" then
-				pcall(function() d:Destroy() end)
-			end
-		end
-	end
-end
-
--- collect every instance that visually acts as a right leg
-local function collectRightLegs(c)
-	local out = {}
-	local seen = {}
-	local function add(p)
-		if p and not seen[p] and p:IsA("BasePart") then
-			seen[p] = true
-			out[#out + 1] = p
-		end
-	end
-
-	-- classic R6
-	add(c:FindFirstChild("Right Leg"))
-	-- R15
-	add(c:FindFirstChild("RightUpperLeg"))
-	add(c:FindFirstChild("RightLowerLeg"))
-	add(c:FindFirstChild("RightFoot"))
-
-	-- package / UGC / Tentacled style: any MeshPart or part whose name smells like right leg
-	for _, d in ipairs(c:GetDescendants()) do
-		if d:IsA("BasePart") then
-			local n = d.Name:lower()
-			local isRight = n:find("right", 1, true) ~= nil
-			local isLeg = n:find("leg", 1, true) ~= nil
-				or n:find("foot", 1, true) ~= nil
-				or n:find("tentacle", 1, true) ~= nil
-				or n:find("tentacled", 1, true) ~= nil
-				or n:find("limb", 1, true) ~= nil
-			if isRight and isLeg then
-				add(d)
-			elseif n:find("tentacled", 1, true) or (n:find("tentacle", 1, true) and isRight) then
-				add(d)
-			end
-		end
-		-- accessories hanging off the leg
-		if d:IsA("Accessory") or d:IsA("Accoutrement") then
-			local n = d.Name:lower()
-			if n:find("tentacle", 1, true) or n:find("korblox", 1, true)
-				or (n:find("right", 1, true) and n:find("leg", 1, true)) then
-				local handle = d:FindFirstChild("Handle")
-				if handle then add(handle) end
-			end
-		end
-	end
-	return out
-end
-
-local function applyMeshToPart(part)
-	storeOrig(part)
-	if part:IsA("MeshPart") then
-		-- R15 / modern: swap MeshId directly
-		local ok = pcall(function()
-			part.MeshId = KORBLOX_MESH_URL
-			part.TextureID = KORBLOX_TEX_URL
-			part.Transparency = 0
-			part.LocalTransparencyModifier = 0
-		end)
-		return ok
-	end
-	-- R6 / classic: SpecialMesh on the part
-	local sm = part:FindFirstChildOfClass("SpecialMesh")
-	if not sm then
-		sm = Instance.new("SpecialMesh")
-		sm.Parent = part
-	end
 	local ok = pcall(function()
 		sm.MeshType = Enum.MeshType.FileMesh
-		sm.MeshId = KORBLOX_MESH_URL
-		sm.TextureId = KORBLOX_TEX_URL
+		sm.MeshId = "http://www.roblox.com/asset/?id=" .. KORBLOX_R6_MESH
+		sm.TextureId = "http://www.roblox.com/asset/?id=" .. KORBLOX_R6_TEX
 		sm.Scale = Vector3.new(1, 1, 1)
-		sm.Offset = Vector3.zero
-		part.Transparency = 0
-		part.LocalTransparencyModifier = 0
+		sm.Offset = Vector3.new(0, 0, 0)
 	end)
-	return ok
-end
 
-local function EnforceKorblox(c)
-	if not c then return 0 end
-	if isGiftMorph(c) then
-		-- character is a gift prop — strip any leftover korblox visuals
-		ClearKorbloxOverlay()
-		return 0
+	if ok and (tostring(sm.MeshId):find(KORBLOX_R6_MESH, 1, true) or tostring(sm.MeshId):find("101851696", 1, true)) then
+		leg.Transparency = 0
+		leg.LocalTransparencyModifier = 0
+		return true
 	end
 
-	local legs = collectRightLegs(c)
-	if #legs == 0 then
-		-- last resort: CharacterMesh on RightLeg body part
-		local existing = c:FindFirstChild("BZX_KorbloxCM")
-		if not existing then
-			local cm = Instance.new("CharacterMesh")
-			cm.Name = "BZX_KorbloxCM"
-			cm.BodyPart = Enum.BodyPart.RightLeg
-			cm.MeshId = tonumber(KORBLOX_MESH) or 0
-			pcall(function() cm.OverlayTextureId = tonumber(KORBLOX_TEX) or 0 end)
-			cm.Parent = c
-		end
-		return existing and 1 or 1
+	-- fallback: CharacterMesh layer (same classic id)
+	local existing = c:FindFirstChild("BZX_KorbloxCM")
+	if not existing then
+		local cm = Instance.new("CharacterMesh")
+		cm.Name = "BZX_KorbloxCM"
+		cm.BodyPart = Enum.BodyPart.RightLeg
+		cm.MeshId = tonumber(KORBLOX_R6_MESH) or 0
+		pcall(function() cm.OverlayTextureId = tonumber(KORBLOX_R6_TEX) or 0 end)
+		cm.Parent = c
 	end
-
-	local applied = 0
-	for _, leg in ipairs(legs) do
-		if applyMeshToPart(leg) then
-			applied = applied + 1
-		end
-	end
-
-	-- hide non-mesh accessories that still show the original tentacle look
-	for _, d in ipairs(c:GetDescendants()) do
-		if d:IsA("Accessory") or d:IsA("Accoutrement") then
-			local n = d.Name:lower()
-			if n:find("tentacle", 1, true) or n:find("tentacled", 1, true) then
-				local handle = d:FindFirstChild("Handle")
-				if handle and handle:IsA("BasePart") then
-					storeOrig(handle)
-					handle.Transparency = 1
-					handle.LocalTransparencyModifier = 1
-				end
-			end
-		end
-	end
-
-	return applied
+	leg.Transparency = 1
+	leg.LocalTransparencyModifier = 1
+	return true
 end
 
 local function EnforceVis()
 	local c = LP.Character
 	if not c then return 0 end
-
-	-- gift morph: no headless/korblox cosmetics
-	if isGiftMorph(c) then
-		ClearKorbloxOverlay()
-		RestoreVis("head")
-		return 0
-	end
-
 	local found = 0
 
 	if S.Headless then
@@ -1903,7 +1580,14 @@ local function EnforceVis()
 	end
 
 	if S.Korblox then
-		found = EnforceKorblox(c)
+		if IsR6(c) then
+			if EnforceKorbloxR6(c) then
+				found = 1
+			end
+		else
+			-- R15 not supported in this build
+			found = 0
+		end
 	end
 	return found
 end
@@ -1923,12 +1607,12 @@ function ApplyVis(verbose)
 	local found = EnforceVis()
 	if verbose then
 		if S.Korblox then
-			if isGiftMorph(LP.Character) then
-				Notif("Korblox: off (gift form)")
+			if not IsR6(LP.Character) then
+				Notif("Korblox: R6 only")
 			elseif found == 0 then
 				Notif("Korblox: gagal")
 			else
-				Notif("Korblox ON")
+				Notif("Korblox ON (R6)")
 			end
 		end
 	end
@@ -1994,144 +1678,34 @@ function StopFly()
 	end
 end
 
-local ParryVis = {folder = nil, ring = nil, fill = nil, line = nil, coneL = nil, coneR = nil, hl = nil, col = Color3.new(1,1,1)}
-
-local function destroyParryVis()
-	if ParryVis.folder then
-		pcall(function() ParryVis.folder:Destroy() end)
-	end
-	ParryVis.folder, ParryVis.ring, ParryVis.fill, ParryVis.line = nil, nil, nil, nil
-	ParryVis.coneL, ParryVis.coneR, ParryVis.hl = nil, nil, nil
-	if CirclePart then
-		pcall(function() CirclePart:Destroy() end)
-		CirclePart = nil
-	end
-end
-
-local function ensureParryVis()
-	if ParryVis.folder and ParryVis.folder.Parent then return end
-	local f = Instance.new("Folder")
-	f.Name = "BZX_ParryVis"
-	f.Parent = workspace
-	local function part(name, shape)
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.CastShadow = false
-		p.Material = Enum.Material.Neon
-		p.Shape = shape or Enum.PartType.Block
-		p.Parent = f
-		return p
-	end
-	ParryVis.folder = f
-	ParryVis.ring = part("Ring", Enum.PartType.Cylinder)
-	ParryVis.fill = part("Fill", Enum.PartType.Cylinder)
-	ParryVis.line = part("Line", Enum.PartType.Block)
-	ParryVis.coneL = part("ConeL", Enum.PartType.Block)
-	ParryVis.coneR = part("ConeR", Enum.PartType.Block)
-	local hl = Instance.new("Highlight")
-	hl.Name = "BZX_ParryHL"
-	hl.Adornee = f
-	hl.FillTransparency = 1
-	hl.OutlineTransparency = 0
-	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	hl.Parent = f
-	ParryVis.hl = hl
-end
-
 local function UpdateCircle()
-	local show = S.Ring or S.Cone or S.Circle
-	if not show then
-		destroyParryVis()
+	if not S.Circle then
+		if CirclePart then
+			CirclePart:Destroy()
+			CirclePart = nil
+		end
 		return
 	end
+
 	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
-	ensureParryVis()
-	local range = S.ParryRange or 14
-	local thick = S.RingThick or 0.45
-	local killer = getKillerCandidate and getKillerCandidate(hrp, math.max(range + 8, 30)) or nil
-	local hot = killer and killer.dist <= range
-	local targetCol = hot and Color3.fromRGB(255, 70, 70) or Color3.fromRGB(235, 235, 235)
-	if S.ColorSmooth then
-		ParryVis.col = ParryVis.col:Lerp(targetCol, 0.18)
-	else
-		ParryVis.col = targetCol
-	end
-	local col = ParryVis.col
-	local y = hrp.Position - Vector3.new(0, 2.9, 0)
 
-	ParryVis.ring.Color = col
-	ParryVis.fill.Color = col
-	ParryVis.line.Color = col
-	ParryVis.coneL.Color = col
-	ParryVis.coneR.Color = col
-	if ParryVis.hl then
-		ParryVis.hl.OutlineColor = col
-		ParryVis.hl.Enabled = S.ThroughWalls == true
-		ParryVis.hl.DepthMode = S.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
+	if not CirclePart then
+		CirclePart = Instance.new("Part")
+		CirclePart.Name = "BZXCircle"
+		CirclePart.Anchored = true
+		CirclePart.CanCollide = false
+		CirclePart.Material = Enum.Material.ForceField
+		CirclePart.Color = Color3.fromRGB(255, 255, 255)
+		CirclePart.Transparency = 0.3
+		CirclePart.Shape = Enum.PartType.Cylinder
+		CirclePart.CastShadow = false
+		CirclePart.Parent = workspace
 	end
 
-	if S.Ring then
-		ParryVis.ring.Transparency = 0.15
-		ParryVis.ring.Size = Vector3.new(thick, range * 2, range * 2)
-		ParryVis.ring.CFrame = CFrame.new(y) * CFrame.Angles(0, 0, math.rad(90))
-	else
-		ParryVis.ring.Transparency = 1
-	end
-	if S.Ring and S.RingFill then
-		ParryVis.fill.Transparency = hot and 0.72 or 0.88
-		ParryVis.fill.Size = Vector3.new(0.05, range * 2 - thick, range * 2 - thick)
-		ParryVis.fill.CFrame = CFrame.new(y + Vector3.new(0, 0.02, 0)) * CFrame.Angles(0, 0, math.rad(90))
-	else
-		ParryVis.fill.Transparency = 1
-	end
-	if S.Ripple and hot then
-		ParryVis.fill.Transparency = 0.55 + 0.3 * math.abs(math.sin(tick() * 6))
-	end
-
-	if S.Ring and killer then
-		local a = y
-		local b = killer.hrp.Position - Vector3.new(0, 2.6, 0)
-		local delta = b - a
-		local dist = delta.Magnitude
-		if dist > 0.2 then
-			ParryVis.line.Transparency = 0.25
-			ParryVis.line.Size = Vector3.new(0.08, 0.08, dist)
-			ParryVis.line.CFrame = CFrame.lookAt(a + delta * 0.5, b)
-		else
-			ParryVis.line.Transparency = 1
-		end
-	else
-		ParryVis.line.Transparency = 1
-	end
-
-	if S.Cone and killer then
-		local origin = killer.hrp.Position - Vector3.new(0, 2.4, 0)
-		local look = killer.hrp.CFrame.LookVector
-		local flat = Vector3.new(look.X, 0, look.Z)
-		if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, -1) end
-		flat = flat.Unit
-		local reach = S.ConeArc and range * 0.72 or range
-		local spread = math.rad(28)
-		local function arm(part, ang)
-			local dir = CFrame.fromAxisAngle(Vector3.yAxis, ang) * flat
-			-- dir is Vector3? CFrame * Vector3
-			if typeof(dir) ~= "Vector3" then dir = (CFrame.Angles(0, ang, 0) * CFrame.lookAt(Vector3.zero, flat)).LookVector end
-			local mid = origin + dir * (reach * 0.5)
-			part.Transparency = 0.35
-			part.Size = Vector3.new(0.07, 0.07, reach)
-			part.CFrame = CFrame.lookAt(mid, mid + dir)
-		end
-		arm(ParryVis.coneL, spread)
-		arm(ParryVis.coneR, -spread)
-	else
-		ParryVis.coneL.Transparency = 1
-		ParryVis.coneR.Transparency = 1
-	end
+	local size = 3.6 + (S.CircleSize * 1.8)
+	CirclePart.Size = Vector3.new(0.04, size, size)
+	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.98, 0)) * CFrame.Angles(0, 0, math.rad(90))
 end
 
 -- ---------- Config (Save / Load / Delete) ----------
@@ -2159,8 +1733,6 @@ local function ApplyAll()
 	ApplyPerf()
 	if not S.KillerChams then ClearK() end
 	if not S.SurvivorChams then ClearS() end
-	if not S.GiftChams then ClearGifts() end
-	if not S.TrapChams then ClearTraps() end
 	if not S.Fly and flying then StopFly() end
 	UIS.MouseIconEnabled = S.Cursor
 	UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
@@ -2413,33 +1985,149 @@ UIS.InputEnded:Connect(function(input)
 	end
 end)
 
-
--- ---------- Auto Parry ----------
--- Send "game"/"remote" = ReplicatedStorage.Remotes.Items["Parrying Dagger"].parry
--- Anim tracks often do not replicate; BasicAttack / Lunge / AttackEvent do.
-
+-- ---------- Auto Parry (Survivor) ----------
+-- VD often does NOT replicate killer AnimationTracks to other clients.
+-- Primary: proximity + facing + closing-speed prediction inside the circle.
 local lastParry = 0
 local lastKillerDist = {}
-local lastKillerPos = {}
-local lastLiveLog = 0
-local cachedParryRemote = nil
-local cachedParryRemoteAt = 0
-local killerAttackUntil = {}
-local attackStamp = {}
-local learnedDelay = {}
-local parryLockUntil = 0
-local missStreak = 0
-local lastHealth = nil
-local parryArmedUntil = 0
-
-local SWING_KEYS = {
-	"attack", "swing", "slash", "lunge", "m1", "hit", "strike",
-	"swipe", "claw", "shank", "stab", "chop", "smack", "punch",
-	"ability", "skill", "basic", "primary",
-}
+local lastDebugPrint = 0
+local parryRemotes = nil
 
 local function parryRange()
-	return S.ParryRange or 14
+	-- map circle slider to ~3–8 studs
+	return math.clamp(2.5 + (S.CircleSize * 0.9), 3, 8)
+end
+
+local function toolScore(name)
+	local n = tostring(name):lower()
+	if n:find("parry", 1, true) then return 5 end
+	if n:find("dagger", 1, true) then return 5 end
+	if n:find("counter", 1, true) then return 4 end
+	if n:find("knife", 1, true) or n:find("blade", 1, true) then return 2 end
+	if n:find("sword", 1, true) or n:find("weapon", 1, true) then return 1 end
+	return 0
+end
+
+local function findParryTool()
+	local char = LP.Character
+	local best, bestS = nil, -1
+	local function consider(t)
+		if not t then return end
+		if t:IsA("Tool") or t:IsA("HopperBin") then
+			local s = toolScore(t.Name)
+			if s > bestS then best, bestS = t, s end
+		end
+	end
+	if char then
+		for _, t in ipairs(char:GetChildren()) do consider(t) end
+	end
+	local bp = LP:FindFirstChild("Backpack")
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do consider(t) end
+	end
+	-- some games stash gear under Player / StarterGear folders
+	for _, folderName in ipairs({"StarterGear", "Gear", "Items", "Inventory", "Loadout", "Equipment"}) do
+		local f = LP:FindFirstChild(folderName)
+		if f then
+			for _, t in ipairs(f:GetDescendants()) do consider(t) end
+		end
+	end
+	if best then return best end
+	-- last resort: any Tool currently parented to character
+	if char then
+		for _, t in ipairs(char:GetChildren()) do
+			if t:IsA("Tool") then return t end
+		end
+	end
+	return nil
+end
+
+-- VD ability bar often uses ImageButton / TextButton, not a Tool
+local function findParryGuiButton()
+	local pg = LP:FindFirstChild("PlayerGui")
+	if not pg then return nil end
+	local best, bestS = nil, -1
+	for _, gui in ipairs(pg:GetDescendants()) do
+		if gui:IsA("ImageButton") or gui:IsA("TextButton") then
+			local text = ""
+			pcall(function() text = gui.Text or "" end)
+			local image = ""
+			pcall(function() image = tostring(gui.Image or "") end)
+			local blob = (gui.Name .. " " .. text .. " " .. image):lower()
+			local s = 0
+			if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then s = 5
+			elseif blob:find("counter", 1, true) then s = 3
+			end
+			if s > bestS then best, bestS = gui, s end
+		end
+	end
+	return bestS >= 3 and best or nil
+end
+
+local dumpedInv = false
+local function dumpInventoryOnce()
+	if dumpedInv then return end
+	dumpedInv = true
+	print("[BZX Parry] --- inventory dump ---")
+	local char = LP.Character
+	if char then
+		for _, t in ipairs(char:GetChildren()) do
+			if t:IsA("Tool") or t:IsA("Folder") or t:IsA("Model") then
+				print("  char:", t.ClassName, t.Name)
+			end
+		end
+	end
+	local bp = LP:FindFirstChild("Backpack")
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do
+			print("  backpack:", t.ClassName, t.Name)
+		end
+	else
+		print("  backpack: MISSING")
+	end
+	for _, n in ipairs({"StarterGear", "Gear", "Items", "Inventory", "Loadout", "Equipment"}) do
+		local f = LP:FindFirstChild(n)
+		if f then
+			print("  player." .. n)
+			for _, t in ipairs(f:GetDescendants()) do
+				if t:IsA("Tool") then print("    tool:", t.Name) end
+			end
+		end
+	end
+	local btn = findParryGuiButton()
+	print("  guiBtn:", btn and (btn:GetFullName()) or "none")
+	print("[BZX Parry] --- end dump ---")
+end
+
+local function getParryRemote()
+	local rs = game:GetService("ReplicatedStorage")
+	local items = rs:FindFirstChild("Remotes") and rs.Remotes:FindFirstChild("Items")
+	if not items then return nil end
+	local folder = items:FindFirstChild("Parrying Dagger")
+	if not folder then return nil end
+	return folder:FindFirstChild("parry")
+end
+
+local function doParry()
+	if tick() - lastParry < 0.5 then return false end
+	lastParry = tick()
+
+	local remote = getParryRemote()
+	if not remote then
+		print("[BZX Parry] remote missing: Remotes.Items.Parrying Dagger.parry")
+		return false
+	end
+
+	-- exact VD parry remote only
+	local ok, err = pcall(function()
+		if remote:IsA("RemoteEvent") then
+			remote:FireServer()
+		elseif remote:IsA("RemoteFunction") then
+			remote:InvokeServer()
+		end
+	end)
+	print("[BZX Parry] FIRE Parrying Dagger.parry ok=", tostring(ok), err and tostring(err) or "")
+	return ok
 end
 
 local function isSurvivorTeam(plr)
@@ -2448,7 +2136,7 @@ local function isSurvivorTeam(plr)
 	return tn:find("survivor", 1, true) or tn:find("innocent", 1, true) or tn:find("civilian", 1, true)
 end
 
-function getKillerCandidate(myHRP, range)
+local function getKillerCandidate(myHRP, range)
 	local best, bestDist = nil, range
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr == LP then continue end
@@ -2467,575 +2155,67 @@ function getKillerCandidate(myHRP, range)
 	return best
 end
 
-local function listPlayingAnims(hum)
-	local out = {}
-	if not hum then return out end
-	local tracks = {}
-	pcall(function()
-		local anim = hum:FindFirstChildOfClass("Animator")
-		if anim then tracks = anim:GetPlayingAnimationTracks() end
-	end)
-	if #tracks == 0 then
-		pcall(function() tracks = hum:GetPlayingAnimationTracks() end)
-	end
-	for _, t in ipairs(tracks) do
-		local id = ""
-		pcall(function()
-			if t.Animation then id = tostring(t.Animation.AnimationId or "") end
-		end)
-		out[#out + 1] = {name = t.Name, id = id, time = t.TimePosition, len = t.Length}
-	end
-	return out
-end
-
-local function isSwinging(char)
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum then return false, nil end
-	for _, key in ipairs({"Attacking", "IsAttacking", "Swinging", "Lunge", "M1"}) do
-		local v = char:GetAttribute(key) or hum:GetAttribute(key)
-		if v == true or v == 1 then return true, "attr:" .. key end
-	end
-	for _, t in ipairs(listPlayingAnims(hum)) do
-		local blob = (t.name .. " " .. t.id):lower()
-		for _, k in ipairs(SWING_KEYS) do
-			if blob:find(k, 1, true) then return true, t.id ~= "" and t.id or t.name end
-		end
-	end
-	return false, nil
-end
-
-local function markKillerAttack(plr, dur, kind)
-	if not plr then return end
-	killerAttackUntil[plr] = tick() + (dur or 0.55)
-	local stamp = attackStamp[plr]
-	if not stamp or tick() - stamp.t > 0.35 then
-		attackStamp[plr] = {t = tick(), kind = kind or "net", animId = kind or "net"}
-	end
-end
-
-local function isKillerAttacking(plr)
-	local t = killerAttackUntil[plr]
-	return t ~= nil and tick() < t
-end
-
-local function killerStunned(info)
-	local hum = info.hum
-	if not hum then return false end
-	if hum.PlatformStand and hum.WalkSpeed < 2 then return true end
-	local ch = info.char
-	if ch and (ch:GetAttribute("Stunned") or ch:GetAttribute("Stun")) then return true end
-	return false
-end
-
-local function lateralOffset(info, myHRP)
-	local rel = myHRP.Position - info.hrp.Position
-	local flat = Vector3.new(rel.X, 0, rel.Z)
-	local look = info.hrp.CFrame.LookVector
-	local lookFlat = Vector3.new(look.X, 0, look.Z)
-	if lookFlat.Magnitude < 0.05 or flat.Magnitude < 0.05 then return 0, 0 end
-	lookFlat = lookFlat.Unit
-	local facing = lookFlat:Dot(flat.Unit)
-	local along = flat:Dot(lookFlat)
-	local lat = (flat - lookFlat * along).Magnitude
-	return lat, facing
-end
-
-local function pingSeconds()
-	local ok, p = pcall(function() return LP:GetNetworkPing() end)
-	if ok and type(p) == "number" then return p end
-	return 0.08
-end
-
-local function successChance(dt)
-	local ping = pingSeconds()
-	local fps = 1 / math.max(dt or 0.016, 1 / 240)
-	local pen = ping * 1.6 + (8 / fps)
-	return math.clamp(1 - pen, 0.15, 0.99)
-end
-
-task.spawn(function()
-	local rs = game:GetService("ReplicatedStorage")
-	local function hookRemote(remote, label, dur)
-		if not remote then return end
-		if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
-			remote.OnClientEvent:Connect(function(...)
-				if not S.LearnSignal and not S.AutoParry then return end
-				local args = {...}
-				local attacker = nil
-				for i = 1, #args do
-					local a = args[i]
-					if typeof(a) == "Instance" then
-						if a:IsA("Player") then attacker = a
-						elseif a:IsA("Model") then attacker = Players:GetPlayerFromCharacter(a) end
-					end
-				end
-				if not attacker then
-					local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-					if myHRP then
-						local info = getKillerCandidate(myHRP, (S.ParryRange or 14) + 10)
-						if info then attacker = info.plr end
-					end
-				end
-				if attacker and attacker ~= LP then
-					markKillerAttack(attacker, dur or 0.6, label)
-					if S.DumpLive then
-						print("[BZX Attack]", label, attacker.Name)
-					end
-				end
-			end)
-		end
-	end
-	local rem = rs:FindFirstChild("Remotes")
-	if rem then
-		local atk = rem:FindFirstChild("Attacks")
-		if atk then
-			hookRemote(atk:FindFirstChild("BasicAttack"), "BasicAttack", 0.7)
-			hookRemote(atk:FindFirstChild("Lunge"), "Lunge", 0.8)
-			hookRemote(atk:FindFirstChild("hit"), "hit", 0.35)
-			hookRemote(atk:FindFirstChild("AfterAttack"), "AfterAttack", 0.3)
-			hookRemote(atk:FindFirstChild("AttackLock"), "AttackLock", 0.5)
-			hookRemote(atk:FindFirstChild("TrailEvent"), "Trail", 0.45)
-		end
-		hookRemote(rem:FindFirstChild("AttackEvent"), "AttackEvent", 0.65)
-	end
-end)
-
-local function findParryRemotes()
-	local found = {}
-	local rs = game:GetService("ReplicatedStorage")
-	local function consider(obj)
-		if not (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then return end
-		local blob = obj:GetFullName():lower()
-		if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then
-			found[#found + 1] = obj
-		end
-	end
-	local items = rs:FindFirstChild("Remotes") and rs.Remotes:FindFirstChild("Items")
-	if items then
-		local folder = items:FindFirstChild("Parrying Dagger")
-		if folder then
-			local pr = folder:FindFirstChild("parry")
-			if pr then found[#found + 1] = pr end
-		end
-	end
-	for _, d in ipairs(rs:GetDescendants()) do consider(d) end
-	return found
-end
-
-local function getParryRemote()
-	if cachedParryRemote and cachedParryRemote.Parent and (tick() - cachedParryRemoteAt) < 8 then
-		return cachedParryRemote
-	end
-	local rs = game:GetService("ReplicatedStorage")
-	local exact = rs:FindFirstChild("Remotes")
-	exact = exact and exact:FindFirstChild("Items")
-	exact = exact and exact:FindFirstChild("Parrying Dagger")
-	exact = exact and exact:FindFirstChild("parry")
-	if exact then
-		cachedParryRemote = exact
-		cachedParryRemoteAt = tick()
-		return exact
-	end
-	for _, r in ipairs(findParryRemotes()) do
-		if r.Name:lower() == "parry" then
-			cachedParryRemote = r
-			cachedParryRemoteAt = tick()
-			return r
-		end
-	end
-	return nil
-end
-
-local function fireRemote(remote)
-	if not remote then return false, "nil" end
-	local ok, err = pcall(function()
-		if remote:IsA("RemoteEvent") then remote:FireServer()
-		elseif remote:IsA("RemoteFunction") then remote:InvokeServer() end
-	end)
-	return ok, err
-end
-
-local function equipDagger()
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum then return end
-	local function score(n)
-		n = n:lower()
-		if n:find("parry", 1, true) or n:find("dagger", 1, true) then return 2 end
-		return 0
-	end
-	local held = char:FindFirstChildOfClass("Tool")
-	if held and score(held.Name) > 0 then return end
-	local bp = LP:FindFirstChild("Backpack")
-	if not bp then return end
-	for _, t in ipairs(bp:GetChildren()) do
-		if t:IsA("Tool") and score(t.Name) > 0 then
-			pcall(function() hum:EquipTool(t) end)
-			return
-		end
-	end
-end
-
-local function doParry(info)
-	if tick() < parryLockUntil then return false end
-	if tick() - lastParry < 0.45 then return false end
-	if S.ParrySuccess < 100 then
-		if math.random(1, 100) > S.ParrySuccess then return false end
-	end
-	lastParry = tick()
-	parryArmedUntil = tick() + 0.55
-	local mode = S.ParrySend or "game"
-	local notes = {}
-	local fired = false
-	if mode == "game" or mode == "remote" then
-		local remote = getParryRemote()
-		if remote then
-			local ok, err = fireRemote(remote)
-			notes[#notes + 1] = "remote ok=" .. tostring(ok)
-			fired = ok
-			if err then notes[#notes + 1] = tostring(err) end
-		else
-			notes[#notes + 1] = "remote missing"
-		end
-	end
-	if mode == "input" or mode == "game" then
-		pcall(function()
-			local char = LP.Character
-			if not char then return end
-			for _, t in ipairs(char:GetChildren()) do
-				if t:IsA("Tool") then
-					local n = t.Name:lower()
-					if n:find("parry", 1, true) or n:find("dagger", 1, true) then
-						t:Activate()
-						notes[#notes + 1] = "tool"
-						fired = true
-					end
-				end
-			end
-		end)
-	end
-	if mode == "input" then
-		pcall(function()
-			VIM:SendKeyEvent(true, Enum.KeyCode.F, false, game)
-			task.delay(0.03, function()
-				VIM:SendKeyEvent(false, Enum.KeyCode.F, false, game)
-			end)
-		end)
-		notes[#notes + 1] = "keyF"
-	end
-	if S.FaceAfter and info and info.hrp and Cam then
-		pcall(function()
-			local pos = Cam.CFrame.Position
-			Cam.CFrame = CFrame.lookAt(pos, info.hrp.Position)
-		end)
-	end
-	print("[BZX Parry] " .. mode .. " " .. table.concat(notes, " | "))
-	return fired
-end
-
-local function noteDamageResult()
-	local char = LP.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum then return end
-	local hp = hum.Health
-	if lastHealth and hp < lastHealth - 1 and tick() < parryArmedUntil + 0.15 then
-		missStreak = missStreak + 1
-		if S.AutoCal then
-			S.ParryLead = math.clamp((S.ParryLead or 0.18) + 0.02, 0, 0.45)
-		end
-		if (S.ParryGamble or S.AutoAnticipation) and missStreak >= 1 then
-			parryLockUntil = tick() + (missStreak >= 3 and 60 or 60)
-		end
-		print("[BZX Parry] hit through parry, streak", missStreak)
-	elseif lastHealth and hp >= lastHealth and tick() < parryArmedUntil then
-		missStreak = 0
-		if S.AutoCal then
-			S.ParryLead = math.clamp((S.ParryLead or 0.18) - 0.005, 0.05, 0.45)
-		end
-	end
-	lastHealth = hp
-end
-
-local function shouldParry(info, myHRP, dt)
-	if tick() < parryLockUntil then return false, "lock" end
+local function shouldParry(info, myHRP, sens)
 	local dist = info.dist
-	local range = parryRange()
-	if dist > range + 6 then return false, nil end
+	-- hard cap — never parry beyond 8 studs even if circle is huge
+	local range = math.min(parryRange(), 8)
+	if dist > range then return false end
 
-	if S.IgnoreStun and killerStunned(info) then return false, "stun" end
-
-	local lat, facing = lateralOffset(info, myHRP)
-	if facing < (S.FacingDot or 0) and dist > 3 then return false, "angle" end
-	if S.DirGate and lat > (S.Lateral or 7) and dist > 3.5 then return false, "lateral" end
+	local toMe = (myHRP.Position - info.hrp.Position)
+	local flat = Vector3.new(toMe.X, 0, toMe.Z)
+	local facing = 0
+	if flat.Magnitude > 0.05 then
+		local look = info.hrp.CFrame.LookVector
+		local lookFlat = Vector3.new(look.X, 0, look.Z)
+		if lookFlat.Magnitude > 0.05 then
+			facing = lookFlat.Unit:Dot(flat.Unit)
+		end
+	end
 
 	local prev = lastKillerDist[info.plr]
 	lastKillerDist[info.plr] = dist
 	local closing = 0
 	if prev then closing = prev - dist end
-	local prevPos = lastKillerPos[info.plr]
-	lastKillerPos[info.plr] = info.hrp.Position
-	local speed = 0
-	if prevPos and dt and dt > 0 then
-		speed = (info.hrp.Position - prevPos).Magnitude / dt
-	end
 
-	local swinging, swingId = isSwinging(info.char)
-	local net = isKillerAttacking(info.plr)
-	if net then swinging = true end
-	if swinging and S.LearnHit then
-		local id = tostring(swingId or "swing")
-		local stamp = attackStamp[info.plr]
-		if not stamp or tick() - stamp.t > 0.4 then
-			attackStamp[info.plr] = {t = tick(), kind = "anim", animId = id}
-		end
-		if not learnedDelay[id] and (S.TryNewAnim or S.TryNewAtk) then
-			learnedDelay[id] = 0.42
-		end
-	end
-
-	local lunge = S.DetectLunge and closing > 0.35 and speed > 18 and facing > 0.2
-	if lunge then
-		markKillerAttack(info.plr, 0.45, "lunge-speed")
-		swinging = true
-	end
-
-	local stamp = attackStamp[info.plr]
-	local delay = 0.42
-	if stamp and stamp.animId and learnedDelay[stamp.animId] then
-		delay = learnedDelay[stamp.animId]
-	end
-	local ping = pingSeconds()
-	if S.AnticipationPing then
-		delay = math.max(0.12, delay - ping * 0.5)
-	end
-	local hitAt = stamp and (stamp.t + delay) or nil
-	local now = tick()
-	local inWindow = false
-	if hitAt then
-		local fireAt = hitAt - (S.ParryLead or 0) - (S.ParryEarly or 0)
-		local late = hitAt + (S.ParryLate or 0.2)
-		inWindow = now >= fireAt and now <= late and dist <= range + 1
-	end
-
-	local chance = successChance(dt)
-	local confirmed = net or inWindow or lunge
-	if S.PingFPS and S.SmartMode and not confirmed and chance < (S.MinChance or 0.85) then
-		return false, "chance"
-	end
-
-	if S.EquipFirst and dist <= (S.EquipDist or 26) then
-		equipDagger()
-	end
-
-	if confirmed and dist <= range then
-		return true, net and "signal" or (lunge and "lunge" or "window")
-	end
-
-	local smart = S.SmartMode
-	if smart and not (S.ParryGamble or S.AlwaysReady or S.AutoAnticipation) then
-		return false, nil
-	end
-
-	local tti = (speed > 4) and (dist / speed) or 99
-	if (S.AutoAnticipation or S.AlwaysReady) and dist <= range and tti < 0.8 and facing > (S.FacingDot or 0) then
-		return true, "anticipate"
-	end
-	if S.ParryGamble and dist <= math.min(range, 8) and facing > 0.15 and (closing > 0.05 or dist < 4) then
-		return true, "gamble"
-	end
-	if not smart and dist <= range and (swinging or dist < 3.2) then
+	local closeBand = math.clamp(2.0 + sens * 0.1, 2.0, 3.5)
+	if dist <= closeBand then
 		return true, "close"
+	end
+	if facing >= 0.45 and closing > 0.06 and dist <= range then
+		return true, "approach"
 	end
 	return false, nil
 end
 
-local function TryAutoParry(dt)
-	noteDamageResult()
+local function TryAutoParry()
 	if not S.AutoParry then return end
+	if tick() - lastParry < 0.55 then return end
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
-	local info = getKillerCandidate(myHRP, (S.ParryRange or 14) + 12)
+
+	local range = parryRange()
+	local sens = math.clamp(S.ParrySens, 1, 10)
+	local info = getKillerCandidate(myHRP, range)
 	if not info then return end
-	local ok, reason = shouldParry(info, myHRP, dt or 0.016)
+
+	local ok, reason = shouldParry(info, myHRP, sens)
 	if ok then
-		print(string.format("[BZX Parry] trigger=%s dist=%.1f", tostring(reason), info.dist))
-		doParry(info)
-	elseif S.DumpLive and tick() - lastLiveLog > 0.8 and info.dist <= (S.ParryRange or 14) then
-		lastLiveLog = tick()
-		local swinging, sn = isSwinging(info.char)
-		print(string.format("[BZX Live] %s dist=%.1f swing=%s net=%s",
-			info.plr.Name, info.dist, tostring(swinging), tostring(isKillerAttacking(info.plr))))
+		print(string.format("[BZX Parry] trigger=%s dist=%.1f", reason, info.dist))
+		doParry()
 	end
 end
 
--- ----- Dumpers -----
-function RunCombatDump()
-	local lines = {}
-	local function L(s) lines[#lines + 1] = s end
-	L("=== BZX COMBAT DUMP ===")
-	L("time=" .. os.date("%Y-%m-%d %H:%M:%S"))
-	L("placeId=" .. tostring(game.PlaceId))
 
-	local myChar = LP.Character
-	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
-	L("localChar=" .. tostring(myChar and myChar:GetFullName()))
-	L("parryRange=" .. string.format("%.2f", parryRange()))
-
-	-- parry remotes
-	L("-- remotes --")
-	local remotes = findParryRemotes()
-	if #remotes == 0 then
-		L("parryRemotes=NONE")
-	else
-		for _, r in ipairs(remotes) do
-			L(string.format("remote class=%s path=%s", r.ClassName, r:GetFullName()))
-		end
-	end
-
-	-- own tools / backpack
-	L("-- local tools --")
-	local function dumpTools(container, label)
-		if not container then L(label .. "=nil") return end
-		for _, t in ipairs(container:GetChildren()) do
-			if t:IsA("Tool") or t:IsA("HopperBin") then
-				L(label .. " " .. t.ClassName .. " name=" .. t.Name)
-			end
-		end
-	end
-	dumpTools(myChar, "char")
-	dumpTools(LP:FindFirstChild("Backpack"), "backpack")
-
-	-- killers
-	L("-- killers --")
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr == LP then continue end
-		if isSurvivorTeam(plr) then continue end
-		local char = plr.Character
-		local dist = -1
-		if myHRP and char then
-			local hrp = char:FindFirstChild("HumanoidRootPart")
-			if hrp then dist = (hrp.Position - myHRP.Position).Magnitude end
-		end
-		L(string.format("killer name=%s display=%s team=%s dist=%.1f",
-			plr.Name, plr.DisplayName or "", tostring(plr.Team and plr.Team.Name), dist))
-		if char then
-			local hum = char:FindFirstChildOfClass("Humanoid")
-			local swinging, sn = isSwinging(char)
-			L("  swinging=" .. tostring(swinging) .. " reason=" .. tostring(sn))
-			for _, a in ipairs(listPlayingAnims(hum)) do
-				L(string.format("  anim name=%s id=%s t=%.2f len=%.2f", a.name, a.id, a.time or 0, a.len or 0))
-			end
-			for _, t in ipairs(char:GetChildren()) do
-				if t:IsA("Tool") then
-					L("  tool=" .. t.Name)
-				end
-			end
-			-- attributes
-			local ok, attrs = pcall(function() return char:GetAttributes() end)
-			if ok and attrs then
-				for k, v in pairs(attrs) do
-					L("  attr " .. tostring(k) .. "=" .. tostring(v))
-				end
-			end
-		else
-			L("  character=nil")
-		end
-	end
-
-	-- gui parry buttons
-	L("-- gui buttons --")
-	local pg = LP:FindFirstChild("PlayerGui")
-	if pg then
-		for _, gui in ipairs(pg:GetDescendants()) do
-			if gui:IsA("ImageButton") or gui:IsA("TextButton") then
-				local text = ""
-				pcall(function()
-					if gui:IsA("TextButton") then text = tostring(gui.Text or "") end
-				end)
-				local blob = (gui.Name .. " " .. text):lower()
-				if blob:find("parry", 1, true) or blob:find("dagger", 1, true) or blob:find("counter", 1, true) then
-					L("gui " .. gui:GetFullName() .. " text=" .. text)
-				end
-			end
-		end
-	end
-
-	local text = table.concat(lines, "\n")
-	print(text)
-	return text
-end
-
-function RunSpectatorDump()
-	local lines = {}
-	local function L(s) lines[#lines + 1] = s end
-	L("=== BZX SPECTATOR DUMP ===")
-	for _, p in ipairs(Players:GetPlayers()) do
-		local team = p.Team and p.Team.Name or "nil"
-		local char = p.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local hp = hum and hum.Health or -1
-		local ws = hum and hum.WalkSpeed or -1
-		L(string.format("%s | team=%s | char=%s | hp=%.1f | ws=%.1f",
-			p.Name, team, tostring(char ~= nil), hp, ws))
-		local ok, attrs = pcall(function() return p:GetAttributes() end)
-		if ok and attrs then
-			for k, v in pairs(attrs) do
-				L("  playerAttr " .. tostring(k) .. "=" .. tostring(v))
-			end
-		end
-		if char then
-			local ok2, a2 = pcall(function() return char:GetAttributes() end)
-			if ok2 and a2 then
-				for k, v in pairs(a2) do
-					L("  charAttr " .. tostring(k) .. "=" .. tostring(v))
-				end
-			end
-		end
-	end
-	-- gui spectator texts
-	local pg = LP:FindFirstChild("PlayerGui")
-	if pg then
-		L("-- gui --")
-		for _, gui in ipairs(pg:GetDescendants()) do
-			if gui:IsA("TextLabel") or gui:IsA("TextButton") then
-				local t = (gui.Text or ""):lower()
-				if t:find("spectat", 1, true) or t:find("watching", 1, true) or t:find("viewer", 1, true) then
-					L("gui " .. gui:GetFullName() .. " => " .. tostring(gui.Text))
-				end
-			end
-		end
-	end
-	local text = table.concat(lines, "\n")
-	print(text)
-	return text
-end
-
-function RunRemoteDump()
-	local lines = {}
-	local function L(s) lines[#lines + 1] = s end
-	L("=== BZX REMOTE DUMP ===")
-	local rs = game:GetService("ReplicatedStorage")
-	for _, d in ipairs(rs:GetDescendants()) do
-		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") then
-			L(d.ClassName .. " " .. d:GetFullName())
-		end
-	end
-	local text = table.concat(lines, "\n")
-	print(text)
-	return text
-end
-
--- ----- Avatar copy / Accessories -----
-local WornAccessories = {}
-
+-- ---------- Copy Avatar (full body + clothes + accessories) ----------
 local avatarVisual = nil
 local avatarSync = nil
 local hiddenParts = {}
+local WornAccessories = {}
 
 function ClearAvatarVisual()
 	if avatarSync then
-		avatarSync:Disconnect()
+		pcall(function() avatarSync:Disconnect() end)
 		avatarSync = nil
 	end
 	if avatarVisual then
@@ -3057,47 +2237,157 @@ function ClearAvatarVisual()
 	table.clear(hiddenParts)
 end
 
-local function hideCharVisual(char, hrp)
+local function hideLocalVisual(char, hrp)
 	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsDescendantOf(avatarVisual or Instance.new("Folder")) then
+		if avatarVisual and d:IsDescendantOf(avatarVisual) then
 			-- skip
-		elseif d:IsA("BasePart") and d ~= hrp then
+		elseif d:IsA("BasePart") and d ~= hrp and d.Name ~= "HumanoidRootPart" then
 			hiddenParts[#hiddenParts + 1] = {inst = d, v = d.LocalTransparencyModifier}
 			d.LocalTransparencyModifier = 1
 		elseif d:IsA("Decal") or d:IsA("Texture") then
 			hiddenParts[#hiddenParts + 1] = {inst = d, v = d.Transparency}
 			d.Transparency = 1
-		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") then
-			if not d:IsDescendantOf(avatarVisual or char) or (avatarVisual and not d:IsDescendantOf(avatarVisual)) then
-				pcall(function() d.Enabled = false end)
+		end
+	end
+	for _, ch in ipairs(char:GetChildren()) do
+		if (ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Accoutrement")) and not (ch.Name:sub(1, 8) == "BZX_Acc_") then
+			for _, p in ipairs(ch:GetDescendants()) do
+				if p:IsA("BasePart") then
+					hiddenParts[#hiddenParts + 1] = {inst = p, v = p.LocalTransparencyModifier}
+					p.LocalTransparencyModifier = 1
+				end
 			end
 		end
 	end
 end
 
+local function applyClothingToChar(char, model)
+	local function setOrClone(className, prop)
+		local src = model:FindFirstChildOfClass(className)
+		if not src then return 0 end
+		local dst = char:FindFirstChildOfClass(className)
+		if dst and prop then
+			pcall(function() dst[prop] = src[prop] end)
+			return 1
+		end
+		if dst then pcall(function() dst:Destroy() end) end
+		src:Clone().Parent = char
+		return 1
+	end
+	local n = 0
+	n = n + setOrClone("Shirt", "ShirtTemplate")
+	n = n + setOrClone("Pants", "PantsTemplate")
+	n = n + setOrClone("ShirtGraphic", "Graphic")
+	local bc = model:FindFirstChildOfClass("BodyColors")
+	if bc then
+		local old = char:FindFirstChildOfClass("BodyColors")
+		if old then pcall(function() old:Destroy() end) end
+		bc:Clone().Parent = char
+		n = n + 1
+	end
+	return n
+end
+
+local function attachAccessoryClone(acc, char, hum)
+	local c = acc:Clone()
+	c.Name = "BZX_Acc_" .. tostring(c.Name):gsub("^BZX_Acc_", "")
+	for _, d in ipairs(c:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.Massless = true
+			pcall(function() d.LocalTransparencyModifier = 0 end)
+			if d.Transparency > 0.9 then d.Transparency = 0 end
+		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") then
+			pcall(function() d.Enabled = true end)
+		end
+	end
+	pcall(function() hum:AddAccessory(c) end)
+	if not c.Parent then c.Parent = char end
+	WornAccessories[#WornAccessories + 1] = c
+	return c
+end
+
 function CopyAvatarFromUserId(userId)
 	userId = tonumber(userId)
 	if not userId then error("bad userId") end
+
 	local char = LP.Character or LP.CharacterAdded:Wait()
+	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 8)
 	local hrp = char:FindFirstChild("HumanoidRootPart") or char:WaitForChild("HumanoidRootPart", 6)
-	if not hrp then error("no hrp") end
+	if not hum or not hrp then error("no character") end
 
 	pcall(ClearAvatarVisual)
 	pcall(ClearWornAccessories)
 
-	-- Full body from the account. Do NOT ApplyDescription on the VD rig:
-	-- that call was replacing the body with the default feminine R15 package.
-	local model = Players:CreateHumanoidModelFromUserIdAsync(userId)
+	local desc
+	pcall(function()
+		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+	end)
+
+	-- Path A: ApplyDescription so clothing / body colors / accessory slots land on live humanoid
+	if desc then
+		pcall(function()
+			hum:ApplyDescription(desc)
+		end)
+	end
+
+	-- Path B: full visual model (correct body type/gender + clothes textures)
+	local model
+	local okM, errM = pcall(function()
+		model = Players:CreateHumanoidModelFromUserIdAsync(userId)
+	end)
+	if not okM or not model then
+		-- still try description-only path
+		if desc then
+			Notif("Avatar description applied")
+			print("[BZX] CopyAvatar desc-only userId=", userId)
+			return
+		end
+		error("model failed: " .. tostring(errM))
+	end
+
+	-- strip control only; KEEP Shirt/Pants/BodyColors/Accessories/Face
 	for _, d in ipairs(model:GetDescendants()) do
 		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("ModuleScript") then
 			pcall(function() d:Destroy() end)
 		end
 	end
-	local oldHum = model:FindFirstChildOfClass("Humanoid")
-	if oldHum then oldHum:Destroy() end
-	local animate = model:FindFirstChild("Animate")
-	if animate then animate:Destroy() end
+	local mh = model:FindFirstChildOfClass("Humanoid")
+	if mh then mh:Destroy() end
+	local anim = model:FindFirstChild("Animate")
+	if anim then anim:Destroy() end
 
+	-- also push clothing onto real char (visible if ApplyDescription was blocked)
+	local clothesN = applyClothingToChar(char, model)
+
+	-- transfer every accessory from model onto live character
+	local accN = 0
+	for _, ch in ipairs(model:GetChildren()) do
+		if ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Accoutrement") then
+			attachAccessoryClone(ch, char, hum)
+			accN = accN + 1
+		end
+	end
+
+	-- description accessory IDs as extra wear (layered / limited)
+	if desc then
+		local slots = {
+			desc.HatAccessory, desc.HairAccessory, desc.FaceAccessory,
+			desc.NeckAccessory, desc.ShoulderAccessory, desc.FrontAccessory,
+			desc.BackAccessory, desc.WaistAccessory,
+		}
+		for _, csv in ipairs(slots) do
+			if type(csv) == "string" and csv ~= "" then
+				for id in string.gmatch(csv, "%d+") do
+					pcall(function() WearAccessory(tonumber(id), id) end)
+				end
+			end
+		end
+	end
+
+	-- Visual overlay: same model parented under char, body parts follow live rig
+	-- so body type/gender matches the username even when VD locks the real mesh
 	model.Name = "BZX_AvatarVisual"
 	for _, p in ipairs(model:GetDescendants()) do
 		if p:IsA("BasePart") then
@@ -3106,7 +2396,9 @@ function CopyAvatarFromUserId(userId)
 			p.CanQuery = false
 			p.Massless = true
 			p.Anchored = true
-		elseif p:IsA("ParticleEmitter") or p:IsA("Trail") or p:IsA("Beam") or p:IsA("Fire") or p:IsA("Sparkles") or p:IsA("Smoke") then
+			pcall(function() p.LocalTransparencyModifier = 0 end)
+		elseif p:IsA("ParticleEmitter") or p:IsA("Trail") or p:IsA("Beam")
+			or p:IsA("Fire") or p:IsA("Sparkles") or p:IsA("Smoke") then
 			pcall(function() p.Enabled = true end)
 		end
 	end
@@ -3125,10 +2417,10 @@ function CopyAvatarFromUserId(userId)
 	end
 
 	avatarVisual = model
-	hideCharVisual(char, hrp)
+	hideLocalVisual(char, hrp)
 	model.Parent = char
 
-	avatarSync = RS.RenderStepped:Connect(function(dt)
+	avatarSync = RS.RenderStepped:Connect(function()
 		if not model.Parent or not char.Parent or not hrp.Parent then return end
 		for _, p in ipairs(model:GetChildren()) do
 			if p:IsA("BasePart") then
@@ -3147,8 +2439,9 @@ function CopyAvatarFromUserId(userId)
 			end
 		end
 	end)
-	Notif("Avatar body copied")
-	print("[BZX] CopyAvatar visual userId", userId)
+
+	print("[BZX] CopyAvatar full userId=", userId, "clothes=", clothesN, "acc=", accN)
+	Notif("Avatar full copied")
 end
 
 function CopyAvatarFromName(userName)
@@ -3179,30 +2472,10 @@ local function resolveGetObjects()
 			end
 		end)
 		if type(fn) == "function" then return fn end
-		pcall(function()
-			if getrenv then
-				local g = getrenv()
-				if type(g) == "table" then fn = g[n] end
-			end
-		end)
-		if type(fn) == "function" then return fn end
 	end
-	-- game:GetObjects as method
-	local ok, fn = pcall(function()
-		return function(url)
-			return game:GetObjects(url)
-		end
-	end)
-	if ok then
-		-- probe
-		local ok2 = pcall(function()
-			-- don't actually call with bad id
-		end)
-		return function(url)
-			return game:GetObjects(url)
-		end
+	return function(url)
+		return game:GetObjects(url)
 	end
-	return nil
 end
 
 local _getObjectsFn = nil
@@ -3210,45 +2483,27 @@ local function loadAssetModel(assetId)
 	assetId = tonumber(assetId)
 	if not assetId then return nil end
 	local url = "rbxassetid://" .. tostring(assetId)
-
-	-- 1) executor GetObjects
-	if not _getObjectsFn then
-		_getObjectsFn = resolveGetObjects() or false
-	end
+	if not _getObjectsFn then _getObjectsFn = resolveGetObjects() end
 	if type(_getObjectsFn) == "function" then
 		local ok, objs = pcall(_getObjectsFn, url)
 		if ok and type(objs) == "table" and objs[1] then
 			print("[BZX] loadAsset GetObjects OK", assetId)
 			return objs[1]
 		end
-		ok, objs = pcall(_getObjectsFn, "rbxassetid://" .. tostring(assetId))
-		if ok and type(objs) == "table" and objs[1] then
-			return objs[1]
-		end
 	end
-
-	-- 2) InsertService
 	local model
-	local ok = pcall(function()
+	pcall(function()
 		model = game:GetService("InsertService"):LoadAsset(assetId)
 	end)
-	if ok and model then
+	if model then
 		print("[BZX] loadAsset InsertService OK", assetId)
 		return model
 	end
-
-	-- 3) some executors expose game.GetObjects directly
-	ok = pcall(function()
+	pcall(function()
 		local objs = game:GetObjects(url)
 		if type(objs) == "table" then model = objs[1] end
 	end)
-	if model then
-		print("[BZX] loadAsset game:GetObjects OK", assetId)
-		return model
-	end
-
-	print("[BZX] loadAsset FAILED", assetId)
-	return nil
+	return model
 end
 
 local function findAccessoryIn(model)
@@ -3261,25 +2516,18 @@ local function findAccessoryIn(model)
 			return d
 		end
 	end
-	-- special: Folder/Model containing Handle
-	if model:FindFirstChild("Handle") then
-		return model
-	end
+	if model:FindFirstChild("Handle") then return model end
 	return nil
 end
 
 local EFFECT_KIND = {
 	[215718515] = "fire",
-	[17885082773] = "fire",
 	[74891470] = "ice",
-	[18300127474] = "ice",
-	[105655471579228] = "gold",
 	[128217885] = "spark_orange",
 	[226189871] = "spark_green",
 	[141742418] = "ice",
 	[150381051] = "spark_purple",
 	[1180433861] = "spark_gold",
-	[1474657] = "spark_orange",
 }
 
 local function addAccessoryEffect(root, assetId)
@@ -3287,7 +2535,8 @@ local function addAccessoryEffect(root, assetId)
 	local handle = root:IsA("BasePart") and root or root:FindFirstChild("Handle", true)
 	if not handle or not handle:IsA("BasePart") then return end
 	for _, d in ipairs(root:GetDescendants()) do
-		if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Smoke") or d:IsA("PointLight") then
+		if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
+			or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Smoke") or d:IsA("PointLight") then
 			pcall(function()
 				d.Enabled = true
 				if d:IsA("ParticleEmitter") and d.Rate < 8 then d.Rate = 28 end
@@ -3296,13 +2545,7 @@ local function addAccessoryEffect(root, assetId)
 	end
 	if handle:FindFirstChild("BZX_FX") then return end
 	local kind = EFFECT_KIND[tonumber(assetId)]
-	if not kind then
-		local n = root.Name:lower()
-		if n:find("fiery") or n:find("fire") or n:find("nether") then kind = "fire"
-		elseif n:find("frozen") or n:find("ice") or n:find("frigid") or n:find("winter") then kind = "ice"
-		elseif n:find("fairy") then kind = "spark_gold"
-		else return end
-	end
+	if not kind then return end
 	local mark = Instance.new("Folder")
 	mark.Name = "BZX_FX"
 	mark.Parent = handle
@@ -3331,23 +2574,7 @@ local function addAccessoryEffect(root, assetId)
 		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 		pe.Color = ColorSequence.new(Color3.fromRGB(180, 245, 255), Color3.fromRGB(80, 180, 255))
 		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0)})
-		pe.Rate = 42
 		light.Color = Color3.fromRGB(80, 210, 255)
-	elseif kind == "spark_orange" then
-		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		pe.Color = ColorSequence.new(Color3.fromRGB(255, 170, 40))
-		pe.Size = NumberSequence.new(0.45)
-		light.Color = Color3.fromRGB(255, 150, 40)
-	elseif kind == "spark_green" then
-		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		pe.Color = ColorSequence.new(Color3.fromRGB(80, 255, 90))
-		pe.Size = NumberSequence.new(0.45)
-		light.Color = Color3.fromRGB(40, 255, 80)
-	elseif kind == "spark_purple" then
-		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		pe.Color = ColorSequence.new(Color3.fromRGB(190, 80, 255))
-		pe.Size = NumberSequence.new(0.45)
-		light.Color = Color3.fromRGB(180, 60, 255)
 	else
 		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 		pe.Color = ColorSequence.new(Color3.fromRGB(255, 220, 90))
@@ -3357,86 +2584,23 @@ local function addAccessoryEffect(root, assetId)
 	pe.Parent = handle
 end
 
-local function attachToCharacter(acc, char, hum)
-	acc.Name = "BZX_Acc_" .. tostring(acc.Name):gsub("^BZX_Acc_", "")
-	-- force visibility on all parts
-	for _, d in ipairs(acc:GetDescendants()) do
-		if d:IsA("BasePart") then
-			d.Anchored = false
-			d.CanCollide = false
-			d.Transparency = math.min(d.Transparency, 0)
-			pcall(function() d.LocalTransparencyModifier = 0 end)
-		elseif d:IsA("Decal") or d:IsA("Texture") then
-			pcall(function() d.Transparency = 0 end)
-		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Trail") then
-			pcall(function() d.Enabled = true end)
-		end
-	end
-
-	local ok = pcall(function()
-		hum:AddAccessory(acc)
-	end)
-
-	if not acc.Parent then
-		acc.Parent = char
-	end
-
-	local handle = acc:FindFirstChild("Handle")
-	local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-	if handle and handle:IsA("BasePart") and head then
-		handle.Anchored = false
-		handle.CanCollide = false
-		handle.Massless = true
-		-- always ensure a weld to head so custom/morphed rigs still show it
-		local aw = handle:FindFirstChild("AccessoryWeld")
-		if aw and (aw:IsA("Weld") or aw:IsA("WeldConstraint") or aw:IsA("Motor6D")) then
-			pcall(function()
-				if aw:IsA("Weld") or aw:IsA("Motor6D") then
-					aw.Part0 = head
-					aw.Part1 = handle
-				end
-			end)
-		else
-			local w = Instance.new("Weld")
-			w.Name = "AccessoryWeld"
-			w.Part0 = head
-			w.Part1 = handle
-			w.C0 = CFrame.new(0, 0.75, 0)
-			w.Parent = handle
-		end
-		-- snap near head so it is not under the map
-		if (handle.Position - head.Position).Magnitude > 12 then
-			handle.CFrame = head.CFrame * CFrame.new(0, 0.75, 0)
-		end
-	end
-
-	print("[BZX] attach parent=", tostring(acc.Parent), "handle=", tostring(handle ~= nil))
-	return acc.Parent ~= nil
-end
-
 function WearAccessory(assetId, label)
 	assetId = tonumber(assetId)
 	if not assetId then error("bad assetId") end
 	local char = LP.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum then error("no character") end
-
 	print("[BZX] Wear start", assetId, label or "")
-
-	-- Path 1: load physical accessory
 	local model = loadAssetModel(assetId)
 	local acc = findAccessoryIn(model)
 	if acc then
-		local clone = acc:Clone()
-		if attachToCharacter(clone, char, hum) then
-			WornAccessories[#WornAccessories + 1] = clone
-			addAccessoryEffect(clone, assetId)
-			if model and model ~= acc then pcall(function() model:Destroy() end) end
-			print("[BZX] Wear physical OK", assetId)
-			return
-		end
+		local clone = attachAccessoryClone(acc, char, hum)
+		addAccessoryEffect(clone, assetId)
+		if model and model ~= acc then pcall(function() model:Destroy() end) end
+		print("[BZX] Wear physical OK", assetId)
+		return
 	end
-	if model and not acc then
+	if model then
 		local clone = model:Clone()
 		clone.Name = "BZX_Acc_" .. tostring(assetId)
 		clone.Parent = char
@@ -3446,30 +2610,20 @@ function WearAccessory(assetId, label)
 		print("[BZX] Wear model parent OK", assetId)
 		return
 	end
-
-	-- Path 2: HumanoidDescription single-slot try (hat / shoulder / back)
+	-- description slot fallback
 	local slots = { "HatAccessory", "ShoulderAccessory", "BackAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory", "FrontAccessory", "WaistAccessory" }
-	local okAny = false
 	for _, field in ipairs(slots) do
 		local ok = pcall(function()
-			local desc = hum:GetAppliedDescription()
-			local cur = desc[field]
-			if type(cur) ~= "string" then cur = "" end
-			-- set only this field to the asset (cleaner)
 			local test = hum:GetAppliedDescription()
 			test[field] = tostring(assetId)
 			hum:ApplyDescription(test)
 		end)
 		if ok then
-			okAny = true
 			print("[BZX] Wear description slot", field, assetId)
-			-- keep applied; don't loop all slots overwriting
-			break
+			return
 		end
 	end
-	if okAny then return end
-
-	error("wear failed (no GetObjects/InsertService and ApplyDescription blocked) id=" .. tostring(assetId))
+	error("wear failed id=" .. tostring(assetId))
 end
 
 function ClearWornAccessories()
@@ -3487,280 +2641,13 @@ function ClearWornAccessories()
 	end
 end
 
--- ---------- Gift / Trap Chams (event-driven) ----------
-local GIFT_KEYS = {
-	"gift", "present", "kado", "hadiah",
-	"christmasgift", "xmasgift", "eventgift", "ornamentgift",
-	"giftbox", "presentbox", "gift_box", "present_box", "wrappedgift",
-}
-local TRAP_KEYS = {
-	"trap", "tendon", "tendons", "steeltrap", "steel trap",
-	"beartrap", "bear trap", "snare", "butchertrap", "butcher trap",
-	"jawtrap", "legtrap", "leg trap", "irontrap",
-}
-
-local function elname(inst)
-	return tostring(inst and inst.Name or ""):lower()
-end
-
-local function ekeyHit(n, keys)
-	if not n or n == "" then return false end
-	if n == "box" or n == "crate" or n == "chest" or n == "container" then return false end
-	for i = 1, #keys do
-		if n == keys[i] or n:find(keys[i], 1, true) then return true end
-	end
-	return false
-end
-
-local function eisPlayerOwned(inst)
-	local a = inst
-	while a do
-		if a:IsA("Player") or a:IsA("Backpack") or a:IsA("StarterPack") then return true end
-		if a:IsA("Model") and a:FindFirstChildOfClass("Humanoid") then return true end
-		a = a.Parent
-	end
-	return false
-end
-
-local function erootOf(inst)
-	if not inst then return nil end
-	if inst:IsA("Model") then return inst end
-	if inst:IsA("BasePart") then
-		return inst:FindFirstAncestorOfClass("Model") or inst
-	end
-	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
-		local p = inst.Parent
-		if not p then return nil end
-		return p:IsA("Model") and p or (p:FindFirstAncestorOfClass("Model") or p)
-	end
-	return inst:FindFirstAncestorOfClass("Model") or inst
-end
-
-local function epartOf(root)
-	if not root then return nil end
-	if root:IsA("BasePart") then return root end
-	if root:IsA("Model") then
-		return root.PrimaryPart
-			or root:FindFirstChild("Handle")
-			or root:FindFirstChildWhichIsA("BasePart")
-	end
-	return root:FindFirstChildWhichIsA("BasePart")
-end
-
-local function eclassify(inst)
-	if not inst or not inst.Parent then return nil end
-	if eisPlayerOwned(inst) then return nil end
-	local n = elname(inst)
-	if inst:IsA("ProximityPrompt") then
-		local blob = ((inst.ObjectText or "") .. " " .. (inst.ActionText or "") .. " " .. inst.Name):lower()
-		if ekeyHit(blob, GIFT_KEYS) or blob:find("pick", 1, true) or blob:find("collect", 1, true) then
-			return "gift"
-		end
-		if ekeyHit(blob, TRAP_KEYS) or blob:find("disarm", 1, true) then
-			return "trap"
-		end
-		local r = erootOf(inst)
-		if r then
-			local rn = elname(r)
-			if ekeyHit(rn, GIFT_KEYS) then return "gift" end
-			if ekeyHit(rn, TRAP_KEYS) then return "trap" end
-		end
-		return nil
-	end
-	if inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder") then
-		if ekeyHit(n, GIFT_KEYS) then return "gift" end
-		if ekeyHit(n, TRAP_KEYS) then return "trap" end
-	end
-	return nil
-end
-
-local function emakeBB(parent, tag, col)
-	local bb = parent:FindFirstChild("BZX_ESP_BB")
-	if bb then return bb end
-	bb = Instance.new("BillboardGui")
-	bb.Name = "BZX_ESP_BB"
-	bb.Size = UDim2.new(0, 100, 0, 28)
-	bb.StudsOffset = Vector3.new(0, 2.0, 0)
-	bb.AlwaysOnTop = true
-	bb.MaxDistance = 450
-	bb.Parent = parent
-	local lab = Instance.new("TextLabel")
-	lab.Name = "Label"
-	lab.Size = UDim2.new(1, 0, 1, 0)
-	lab.BackgroundTransparency = 1
-	lab.Text = tag
-	lab.TextColor3 = col
-	lab.TextStrokeTransparency = 0.35
-	lab.TextStrokeColor3 = Color3.new(0, 0, 0)
-	lab.TextSize = 13
-	lab.Font = Enum.Font.GothamBold
-	lab.Parent = bb
-	return bb
-end
-
-local function edestroyESP(map, inst)
-	local h = map[inst]
-	if h and h.Parent then pcall(function() h:Destroy() end) end
-	map[inst] = nil
-	local rp = epartOf(inst)
-	if rp then
-		local bb = rp:FindFirstChild("BZX_ESP_BB")
-		if bb then pcall(function() bb:Destroy() end) end
-	end
-end
-
-function ClearGifts()
-	for inst in pairs(ActiveGift) do edestroyESP(ActiveGift, inst) end
-	if table.clear then table.clear(ActiveGift) else for k in pairs(ActiveGift) do ActiveGift[k]=nil end end
-end
-
-function ClearTraps()
-	for inst in pairs(ActiveTrap) do edestroyESP(ActiveTrap, inst) end
-	if table.clear then table.clear(ActiveTrap) else for k in pairs(ActiveTrap) do ActiveTrap[k]=nil end end
-end
-
-function RefreshGiftColors()
-	for inst, h in pairs(ActiveGift) do
-		if h and h.Parent then
-			h.FillColor = S.GiftCol
-			h.OutlineColor = S.GiftCol
-		end
-		local rp = epartOf(inst)
-		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
-		if lab then lab.TextColor3 = S.GiftCol end
-	end
-end
-
-function RefreshTrapColors()
-	for inst, h in pairs(ActiveTrap) do
-		if h and h.Parent then
-			h.FillColor = S.TrapCol
-			h.OutlineColor = S.TrapCol
-		end
-		local rp = epartOf(inst)
-		local lab = rp and rp:FindFirstChild("BZX_ESP_BB") and rp.BZX_ESP_BB:FindFirstChild("Label")
-		if lab then lab.TextColor3 = S.TrapCol end
-	end
-end
-
-local function eaddHL(map, root, col, tag, showDist)
-	if not root or map[root] then return end
-	if eisPlayerOwned(root) then return end
-	local adornee = root:IsA("Model") and root or epartOf(root) or root
-	local h = Instance.new("Highlight")
-	h.Name = "BZX_ESP_HL"
-	h.Adornee = adornee
-	h.FillColor = col
-	h.OutlineColor = col
-	h.FillTransparency = 0.42
-	h.OutlineTransparency = 0
-	h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-	local parent = root:IsA("Model") and root or (epartOf(root) and epartOf(root).Parent) or root
-	h.Parent = parent
-	map[root] = h
-	if showDist then
-		local rp = epartOf(root)
-		if rp then emakeBB(rp, tag, col) end
-	end
-end
-
-local function etryAdd(inst)
-	local kind = eclassify(inst)
-	if not kind then return end
-	local root = erootOf(inst)
-	if not root then return end
-	if kind == "gift" and S.GiftChams then
-		eaddHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist)
-	elseif kind == "trap" and S.TrapChams then
-		eaddHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist)
-	end
-end
-
-function ScanWorldOnce(filter)
-	local doGift = (filter == "gift" or filter == nil) and S.GiftChams
-	local doTrap = (filter == "trap" or filter == nil) and S.TrapChams
-	if not doGift and not doTrap then return end
-	local list = workspace:GetDescendants()
-	for i = 1, #list do
-		local obj = list[i]
-		local kind = eclassify(obj)
-		if kind == "gift" and doGift then
-			local root = erootOf(obj)
-			if root then eaddHL(ActiveGift, root, S.GiftCol, "GIFT", S.GiftShowDist) end
-		elseif kind == "trap" and doTrap then
-			local root = erootOf(obj)
-			if root then eaddHL(ActiveTrap, root, S.TrapCol, "TRAP", S.TrapShowDist) end
-		end
-	end
-end
-
-workspace.DescendantAdded:Connect(function(obj)
-	if not S.GiftChams and not S.TrapChams then return end
-	task.defer(etryAdd, obj)
-end)
-
-local lastEspPrune = 0
-function UpdateESPLight()
-	if not S.GiftChams and not S.TrapChams then return end
-	local now = tick()
-	local myPos = nil
-	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
-	if hrp then myPos = hrp.Position end
-
-	if now - lastEspPrune >= 1.25 then
-		lastEspPrune = now
-		for inst, h in pairs(ActiveGift) do
-			if not inst.Parent or not h or not h.Parent then
-				edestroyESP(ActiveGift, inst)
-			end
-		end
-		for inst, h in pairs(ActiveTrap) do
-			if not inst.Parent or not h or not h.Parent then
-				edestroyESP(ActiveTrap, inst)
-			end
-		end
-	end
-
-	if not myPos then return end
-	if S.GiftChams and S.GiftShowDist then
-		for inst in pairs(ActiveGift) do
-			local rp = epartOf(inst)
-			if rp then
-				local bb = rp:FindFirstChild("BZX_ESP_BB")
-				local lab = bb and bb:FindFirstChild("Label")
-				if lab then
-					lab.Text = string.format("GIFT  %.0fm", (rp.Position - myPos).Magnitude)
-					lab.TextColor3 = S.GiftCol
-				end
-			end
-		end
-	end
-	if S.TrapChams and S.TrapShowDist then
-		for inst in pairs(ActiveTrap) do
-			local rp = epartOf(inst)
-			if rp then
-				local bb = rp:FindFirstChild("BZX_ESP_BB")
-				local lab = bb and bb:FindFirstChild("Label")
-				if lab then
-					lab.Text = string.format("TRAP  %.0fm", (rp.Position - myPos).Magnitude)
-					lab.TextColor3 = S.TrapCol
-				end
-			end
-		end
-	end
-end
-
 -- ========== MAIN LOOP ==========
-RS.RenderStepped:Connect(function(dt)
-	-- Korblox maintain (throttled inside Enforce path via gift check)
+RS.RenderStepped:Connect(function()
+	-- R6 Korblox: re-apply mesh every frame in case the game resets SpecialMesh
 	if S.Korblox then
 		local ch = LP.Character
-		if ch then
-			if isGiftMorph(ch) then
-				if next(OrigLegStore) or ch:FindFirstChild("BZX_KorbloxCM") then
-					ClearKorbloxOverlay()
-				end
-			end
+		if ch and IsR6(ch) then
+			pcall(EnforceKorbloxR6, ch)
 		end
 	end
 
@@ -3877,8 +2764,7 @@ RS.RenderStepped:Connect(function(dt)
 	end
 
 	UpdateCircle()
-	TryAutoParry(dt)
-	if UpdateESPLight then UpdateESPLight() end
+	TryAutoParry()
 end)
 
 -- Aim lock (frame-rate independent)
@@ -3886,7 +2772,9 @@ RS.RenderStepped:Connect(function(dt)
 	applyAimLock(dt)
 end)
 
--- ---------- Fly (physics step) ----------
+-- ---------- Speed + Fly (physics step) ----------
+local speedParams = RaycastParams.new()
+speedParams.FilterType = Enum.RaycastFilterType.Exclude
 
 RS.Heartbeat:Connect(function(dt)
 	local char = LP.Character
@@ -3924,6 +2812,20 @@ RS.Heartbeat:Connect(function(dt)
 		if flying then StopFly() end
 	end
 
+	if S.Speed and not S.Fly and hum and hrp and hum.Health > 0 and not hum.PlatformStand and not hum.Sit then
+		local dir = hum.MoveDirection
+		if dir.Magnitude > 0.1 and hum.WalkSpeed >= 4 then
+			local extra = S.SpeedVal - hum.WalkSpeed
+			if extra > 0 then
+				local step = extra * dt
+				speedParams.FilterDescendantsInstances = {char}
+				local hit = workspace:Raycast(hrp.Position, dir.Unit * (step + 2), speedParams)
+				if not hit then
+					hrp.CFrame = hrp.CFrame + dir.Unit * step
+				end
+			end
+		end
+	end
 end)
 
 -- ---------- Spectator detection ----------
@@ -4077,5 +2979,5 @@ Cam.FieldOfView = 70
 CurrentBuild = BuildVisuals
 BuildVisuals()
 
-print("[BZX] Hub loaded v2027-01-01f")
-Notif("BZX v2027-01-01f")
+print("[BZX] Hub loaded v2027-01-01g")
+Notif("BZX v2027-01-01g — parry default OFF")
