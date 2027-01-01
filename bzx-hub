@@ -1065,8 +1065,9 @@ local function BuildAvatar()
 		{128217885, "Fall Fairy"},
 		{226189871, "St Patrick Fairy"},
 		{141742418, "Winter Fairy"},
-		{150381051, "Valkyrie"},
-		{1180433861, "Dusekkar"},
+		{150381051, "Spring Fairy"},
+		{1365767, "Valkyrie Helm"},
+		{1474657, "The Dusekkar"},
 		{10159600649, "8-Bit Royal Crown"},
 	}
 
@@ -1118,12 +1119,12 @@ local function BuildAvatar()
 		local wear = Instance.new("TextButton")
 		wear.Size = UDim2.new(0, 72, 0, 32)
 		wear.Position = UDim2.new(1, -84, 0.5, -16)
-		wear.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+		wear.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 		wear.BorderSizePixel = 0
 		wear.Text = "Wear"
-		wear.TextColor3 = T.Text
+		wear.TextColor3 = Color3.fromRGB(20, 20, 22)
 		wear.TextSize = 12
-		wear.Font = Enum.Font.GothamMedium
+		wear.Font = Enum.Font.GothamBold
 		wear.AutoButtonColor = true
 		wear.Parent = row
 		Instance.new("UICorner", wear).CornerRadius = UDim.new(0, 6)
@@ -2320,7 +2321,8 @@ local EFFECT_KIND = {
 	[226189871] = "spark_green",
 	[141742418] = "ice",
 	[150381051] = "spark_purple",
-	[1180433861] = "spark_gold",
+	[1365767] = "spark_gold",
+	[1474657] = "fire",
 	[10159600649] = "spark_gold",
 }
 
