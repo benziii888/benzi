@@ -2327,18 +2327,22 @@ local function shouldParry(info, myHRP, sens)
 	if prev then closing = prev - dist end
 
 	local swinging, swingName = isSwinging(info.char)
+	local netAtk = isKillerAttacking(info.plr)
+	if netAtk then
+		swinging = true
+		swingName = swingName or "net_attack"
+	end
 	local closeBand = math.clamp(2.0 + sens * 0.15, 2.0, 4.0)
 
-	-- hard modes
 	if S.ParryNeedSwing then
-		if swinging and dist <= range and facing >= 0.15 then
+		if swinging and dist <= range then
 			return true, "swing:" .. tostring(swingName)
 		end
-		-- very close + facing even without replicated anim (anim often missing)
-		if dist <= closeBand and facing >= 0.35 then
+		-- very close + facing (anim often missing on client)
+		if dist <= closeBand and facing >= 0.25 then
 			return true, "close_face"
 		end
-		if dist <= (closeBand * 0.75) then
+		if dist <= 2.2 then
 			return true, "point_blank"
 		end
 		return false, nil
@@ -2391,8 +2395,18 @@ local function getParryRemote()
 	if cachedParryRemote and cachedParryRemote.Parent and (tick() - cachedParryRemoteAt) < 8 then
 		return cachedParryRemote
 	end
+	-- exact path from live dump
+	local rs = game:GetService("ReplicatedStorage")
+	local exact = rs:FindFirstChild("Remotes")
+	exact = exact and exact:FindFirstChild("Items")
+	exact = exact and exact:FindFirstChild("Parrying Dagger")
+	exact = exact and exact:FindFirstChild("parry")
+	if exact and (exact:IsA("RemoteEvent") or exact:IsA("RemoteFunction")) then
+		cachedParryRemote = exact
+		cachedParryRemoteAt = tick()
+		return exact
+	end
 	local list = findParryRemotes()
-	-- prefer exact "parry" name under Parrying Dagger
 	for _, r in ipairs(list) do
 		if r.Name:lower() == "parry" then
 			cachedParryRemote = r
@@ -2427,6 +2441,7 @@ local function doParry()
 	local fired = false
 	local notes = {}
 
+	-- PRIMARY: exact Parrying Dagger.parry remote
 	local remote = getParryRemote()
 	if remote then
 		local ok, err = fireRemote(remote)
@@ -2437,59 +2452,115 @@ local function doParry()
 		notes[#notes + 1] = "remote=MISSING"
 	end
 
-	-- also try every other parry-like remote once
-	if not fired then
-		for _, r in ipairs(findParryRemotes()) do
-			if r ~= remote then
-				local ok = fireRemote(r)
-				if ok then
-					fired = true
-					notes[#notes + 1] = "alt=" .. r:GetFullName()
-					break
-				end
-			end
-		end
-	end
-
-	-- tool activate
-	local char = LP.Character
-	if char then
+	-- tool activate (safe)
+	pcall(function()
+		local char = LP.Character
+		if not char then return end
 		for _, t in ipairs(char:GetChildren()) do
 			if t:IsA("Tool") then
 				local n = t.Name:lower()
 				if n:find("parry", 1, true) or n:find("dagger", 1, true) or n:find("counter", 1, true) then
 					pcall(function() t:Activate() end)
-					notes[#notes + 1] = "toolActivate=" .. t.Name
+					notes[#notes + 1] = "tool=" .. t.Name
 					fired = true
 				end
 			end
 		end
-	end
+	end)
 
-	-- gui button
-	local pg = LP:FindFirstChild("PlayerGui")
-	if pg then
+	-- gui button (NEVER read .Text on ImageButton directly)
+	pcall(function()
+		local pg = LP:FindFirstChild("PlayerGui")
+		if not pg then return end
 		for _, gui in ipairs(pg:GetDescendants()) do
 			if gui:IsA("ImageButton") or gui:IsA("TextButton") then
-				local blob = (gui.Name .. " " .. (gui.Text or "")):lower()
+				local text = ""
+				pcall(function()
+					if gui:IsA("TextButton") then text = tostring(gui.Text or "") end
+				end)
+				local blob = (gui.Name .. " " .. text):lower()
 				if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then
 					pcall(function()
-						firesignal(gui.MouseButton1Click)
+						if firesignal then firesignal(gui.MouseButton1Click) end
 					end)
 					pcall(function()
 						gui.MouseButton1Click:Fire()
 					end)
-					notes[#notes + 1] = "gui=" .. gui:GetFullName()
+					notes[#notes + 1] = "gui=" .. gui.Name
 					fired = true
 					break
 				end
 			end
 		end
-	end
+	end)
 
 	print("[BZX Parry] " .. table.concat(notes, " | "))
 	return fired
 end
+
+
+-- Attack replication from dump: Attacks.BasicAttack / Lunge / hit / AttackEvent
+local killerAttackUntil = {} -- [player] = tick deadline
+local function markKillerAttack(plr, dur)
+	if not plr then return end
+	dur = dur or 0.55
+	killerAttackUntil[plr] = tick() + dur
+end
+
+local function isKillerAttacking(plr)
+	local t = killerAttackUntil[plr]
+	return t ~= nil and tick() < t
+end
+
+task.spawn(function()
+	local rs = game:GetService("ReplicatedStorage")
+	local function hookRemote(remote, label, dur)
+		if not remote then return end
+		if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
+			remote.OnClientEvent:Connect(function(...)
+				-- try resolve attacker from args
+				local args = {...}
+				local attacker = nil
+				for i = 1, #args do
+					local a = args[i]
+					if typeof(a) == "Instance" then
+						if a:IsA("Player") then attacker = a
+						elseif a:IsA("Model") then
+							attacker = Players:GetPlayerFromCharacter(a)
+						end
+					end
+				end
+				-- if no player in args, mark nearest killer
+				if not attacker then
+					local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+					if myHRP then
+						local info = getKillerCandidate(myHRP, 20)
+						if info then attacker = info.plr end
+					end
+				end
+				if attacker and attacker ~= LP then
+					markKillerAttack(attacker, dur or 0.6)
+					if S.DumpLive then
+						print("[BZX Attack] ", label, " from ", attacker.Name)
+					end
+				end
+			end)
+		end
+	end
+	local rem = rs:FindFirstChild("Remotes")
+	if rem then
+		local atk = rem:FindFirstChild("Attacks")
+		if atk then
+			hookRemote(atk:FindFirstChild("BasicAttack"), "BasicAttack", 0.65)
+			hookRemote(atk:FindFirstChild("Lunge"), "Lunge", 0.75)
+			hookRemote(atk:FindFirstChild("hit"), "hit", 0.4)
+			hookRemote(atk:FindFirstChild("AfterAttack"), "AfterAttack", 0.35)
+			hookRemote(atk:FindFirstChild("AttackLock"), "AttackLock", 0.5)
+			hookRemote(atk:FindFirstChild("TrailEvent"), "Trail", 0.5)
+		end
+		hookRemote(rem:FindFirstChild("AttackEvent"), "AttackEvent", 0.6)
+	end
+end)
 
 local function TryAutoParry()
 	if not S.AutoParry then return end
@@ -2597,9 +2668,13 @@ function RunCombatDump()
 	if pg then
 		for _, gui in ipairs(pg:GetDescendants()) do
 			if gui:IsA("ImageButton") or gui:IsA("TextButton") then
-				local blob = (gui.Name .. " " .. (gui.Text or "")):lower()
+				local text = ""
+				pcall(function()
+					if gui:IsA("TextButton") then text = tostring(gui.Text or "") end
+				end)
+				local blob = (gui.Name .. " " .. text):lower()
 				if blob:find("parry", 1, true) or blob:find("dagger", 1, true) or blob:find("counter", 1, true) then
-					L("gui " .. gui:GetFullName() .. " text=" .. tostring(gui.Text))
+					L("gui " .. gui:GetFullName() .. " text=" .. text)
 				end
 			end
 		end
@@ -2689,68 +2764,73 @@ function CopyAvatarFromUserId(userId)
 
 	pcall(ClearWornAccessories)
 
-	-- Prefer engine-built model (loads accessories properly)
+	local desc
+	pcall(function()
+		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
+	end)
+	if desc then
+		pcall(function()
+			hum:ApplyDescription(desc)
+		end)
+	end
+
 	local model
 	local okM, errM = pcall(function()
 		model = Players:CreateHumanoidModelFromUserIdAsync(userId)
 	end)
+	local n = 0
 	if okM and model then
-		local srcHum = model:FindFirstChildOfClass("Humanoid")
-		if srcHum then
-			local okD, desc = pcall(function()
-				return srcHum:GetAppliedDescription()
-			end)
-			if okD and desc then
-				local applied = pcall(function()
-					hum:ApplyDescription(desc)
-				end)
-				if applied then
-					model:Destroy()
-					Notif("Avatar applied")
-					print("[BZX] CopyAvatar ApplyDescription OK userId=", userId)
-					return
-				end
+		-- clothes / colors first
+		for _, className in ipairs({"Shirt", "Pants", "ShirtGraphic", "BodyColors", "CharacterMesh"}) do
+			local src = model:FindFirstChildOfClass(className)
+			if src then
+				local old = char:FindFirstChildOfClass(className)
+				if old then pcall(function() old:Destroy() end) end
+				src:Clone().Parent = char
+				n = n + 1
 			end
 		end
-		-- Manual transfer accessories + clothes
-		local n = 0
+		-- every accessory
 		for _, ch in ipairs(model:GetChildren()) do
 			if ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Accoutrement") then
 				local c = ch:Clone()
-				c.Name = "BZX_Acc_" .. c.Name
-				pcall(function() hum:AddAccessory(c) end)
-				if not c.Parent then c.Parent = char end
-				WornAccessories[#WornAccessories + 1] = c
-				n = n + 1
-			elseif ch:IsA("Shirt") or ch:IsA("Pants") or ch:IsA("ShirtGraphic") or ch:IsA("BodyColors") then
-				local old = char:FindFirstChildOfClass(ch.ClassName)
-				if old then old:Destroy() end
-				ch:Clone().Parent = char
-				n = n + 1
+				if attachToCharacter(c, char, hum) then
+					WornAccessories[#WornAccessories + 1] = c
+					n = n + 1
+				end
+			end
+		end
+		-- layered clothing if present
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("WrapLayer") or d:IsA("LayeredClothing") then
+				-- skip deep layered; description path handles when allowed
 			end
 		end
 		model:Destroy()
-		Notif("Avatar parts: " .. tostring(n))
-		print("[BZX] CopyAvatar manual transfer n=", n)
-		return
 	end
 
-	-- Fallback: HumanoidDescription from userId
-	local desc
-	local ok, err = pcall(function()
-		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
-	end)
-	if not ok or not desc then
-		error("copy failed: " .. tostring(errM or err))
+	-- description accessory IDs as extra wear
+	if desc then
+		local slots = {
+			desc.HatAccessory, desc.HairAccessory, desc.FaceAccessory,
+			desc.NeckAccessory, desc.ShoulderAccessory, desc.FrontAccessory,
+			desc.BackAccessory, desc.WaistAccessory,
+		}
+		for _, csv in ipairs(slots) do
+			if type(csv) == "string" and csv ~= "" then
+				for id in string.gmatch(csv, "%d+") do
+					local okw = pcall(function() WearAccessory(tonumber(id), id) end)
+					if okw then n = n + 1 end
+				end
+			end
+		end
 	end
-	local applied = pcall(function()
-		hum:ApplyDescription(desc)
-	end)
-	if not applied then
-		error("ApplyDescription failed")
+
+	if n == 0 and not desc then
+		error("copy failed: " .. tostring(errM))
 	end
-	Notif("Avatar applied")
-	print("[BZX] CopyAvatar description fallback OK")
+	Notif("Avatar parts: " .. tostring(n))
+	print("[BZX] CopyAvatar done n=", n, "userId=", userId)
 end
 
 function CopyAvatarFromName(userName)
@@ -2871,43 +2951,60 @@ local function findAccessoryIn(model)
 end
 
 local function attachToCharacter(acc, char, hum)
-	acc.Name = "BZX_Acc_" .. tostring(acc.Name)
+	acc.Name = "BZX_Acc_" .. tostring(acc.Name):gsub("^BZX_Acc_", "")
+	-- force visibility on all parts
+	for _, d in ipairs(acc:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.Transparency = math.min(d.Transparency, 0)
+			pcall(function() d.LocalTransparencyModifier = 0 end)
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			pcall(function() d.Transparency = 0 end)
+		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Trail") then
+			pcall(function() d.Enabled = true end)
+		end
+	end
+
 	local ok = pcall(function()
 		hum:AddAccessory(acc)
 	end)
-	if acc.Parent == char or acc.Parent == hum.Parent then
-		return true
+
+	if not acc.Parent then
+		acc.Parent = char
 	end
-	acc.Parent = char
+
 	local handle = acc:FindFirstChild("Handle")
-	if handle and handle:IsA("BasePart") then
+	local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+	if handle and handle:IsA("BasePart") and head then
 		handle.Anchored = false
 		handle.CanCollide = false
-		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-		if head then
-			-- remove existing welds that point nowhere
-			for _, w in ipairs(handle:GetChildren()) do
-				if w:IsA("Weld") or w:IsA("WeldConstraint") or w:IsA("ManualWeld") then
-					-- keep AccessoryWeld if present; else recreate
-				end
-			end
-			local aw = handle:FindFirstChild("AccessoryWeld")
-			if not aw then
-				local w = Instance.new("Weld")
-				w.Name = "AccessoryWeld"
-				w.Part0 = head
-				w.Part1 = handle
-				w.C0 = CFrame.new(0, 0.6, 0)
-				w.Parent = handle
-			else
-				pcall(function()
+		handle.Massless = true
+		-- always ensure a weld to head so custom/morphed rigs still show it
+		local aw = handle:FindFirstChild("AccessoryWeld")
+		if aw and (aw:IsA("Weld") or aw:IsA("WeldConstraint") or aw:IsA("Motor6D")) then
+			pcall(function()
+				if aw:IsA("Weld") or aw:IsA("Motor6D") then
 					aw.Part0 = head
 					aw.Part1 = handle
-				end)
-			end
+				end
+			end)
+		else
+			local w = Instance.new("Weld")
+			w.Name = "AccessoryWeld"
+			w.Part0 = head
+			w.Part1 = handle
+			w.C0 = CFrame.new(0, 0.75, 0)
+			w.Parent = handle
+		end
+		-- snap near head so it is not under the map
+		if (handle.Position - head.Position).Magnitude > 12 then
+			handle.CFrame = head.CFrame * CFrame.new(0, 0.75, 0)
 		end
 	end
-	return acc.Parent == char
+
+	print("[BZX] attach parent=", tostring(acc.Parent), "handle=", tostring(handle ~= nil))
+	return acc.Parent ~= nil
 end
 
 function WearAccessory(assetId, label)
@@ -3566,5 +3663,5 @@ Cam.FieldOfView = 70
 CurrentBuild = BuildVisuals
 BuildVisuals()
 
-print("[BZX] Hub loaded v2027-01-01d")
-Notif("BZX v2027-01-01d")
+print("[BZX] Hub loaded v2027-01-01e")
+Notif("BZX v2027-01-01e")
