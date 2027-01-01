@@ -32,13 +32,49 @@ local S = {
 	Cursor = true,
 	Panel = true,
 
-	-- Survivor: Auto Parry + range circle
+	-- Survivor: Auto Parry
 	AutoParry = false,
+	ParrySuccess = 100,
+	ParryRange = 14,
+	ParryLead = 0.18,
+	ParryEarly = 0.00,
+	ParryLate = 0.33,
+	FacingDot = 0.00,
+	ParrySend = "game",
+	LearnHit = true,
+	TryNewAnim = true,
+	ParryGamble = true,
+	SmartMode = true,
+	TryNewAtk = true,
+	DirGate = true,
+	Lateral = 7.0,
+	LearnWindow = true,
+	PingFPS = true,
+	MinChance = 0.85,
+	AutoCal = true,
+	AnticipationPing = true,
+	AutoAnticipation = false,
+	AlwaysReady = false,
+	IgnoreStun = false,
+	FaceAfter = false,
+	EquipFirst = false,
+	EquipDist = 26,
+	DetectLunge = true,
+	LearnSignal = true,
+	Ring = true,
+	RingFill = true,
+	Ripple = true,
+	Cone = true,
+	ConeArc = true,
+	ColorSmooth = true,
+	ThroughWalls = true,
+	RingThick = 0.45,
+	DumpLive = false,
+	-- legacy aliases kept so old configs do not nil
 	ParrySens = 6,
 	ParryNeedSwing = true,
 	Circle = false,
 	CircleSize = 5,
-	DumpLive = false,
 
 	-- Killer: Aim Lock (M2 Hidden)
 	AimLock = false,
@@ -944,20 +980,95 @@ end
 
 local function BuildSurvivor()
 	Clear()
-	Section("AUTO PARRY")
-	Toggle("Auto Parry", S.AutoParry, function(v)
+	Section("PARRY")
+	Toggle("Auto parry  [F1]", S.AutoParry, function(v)
 		S.AutoParry = v
 		Notif(v and "Auto Parry ON" or "Auto Parry OFF")
 	end)
-	Slider("Sensitivity", 1, 10, S.ParrySens, function(v) S.ParrySens = v end)
-	Toggle("Require Swing", S.ParryNeedSwing, function(v)
-		S.ParryNeedSwing = v
-		Notif(v and "Parry: swing only" or "Parry: proximity OK")
+	Slider("Parry sukses %", 1, 100, S.ParrySuccess, function(v) S.ParrySuccess = math.floor(v + 0.5) end)
+
+	Section("PENGATURAN PARRY")
+	Slider("Jangkauan parry (stud)", 4, 30, S.ParryRange, function(v) S.ParryRange = v end)
+	Slider("Parry nyampe sebelum kena", 0, 0.6, S.ParryLead, function(v) S.ParryLead = v end, true)
+	Slider("Parry mulai lebih awal", 0, 0.5, S.ParryEarly, function(v) S.ParryEarly = v end, true)
+	Slider("Toleransi telat", 0, 0.8, S.ParryLate, function(v) S.ParryLate = v end, true)
+	Slider("Sudut depan killer (dot)", -1, 1, S.FacingDot, function(v) S.FacingDot = v end, true)
+
+	Section("CARA KIRIM PARRY")
+	Btn("Kirim: game (ParryClient asli)", function()
+		S.ParrySend = "game"
+		Notif("Parry send: game")
+	end)
+	Btn("Kirim: input", function()
+		S.ParrySend = "input"
+		Notif("Parry send: input")
+	end)
+	Btn("Kirim: remote", function()
+		S.ParrySend = "remote"
+		Notif("Parry send: remote")
 	end)
 
-	Section("PARRY RANGE")
-	Toggle("Circle", S.Circle, function(v) S.Circle = v end)
-	Slider("Circle Size", 1, 10, S.CircleSize, function(v) S.CircleSize = v end)
+	Toggle("Belajar waktu kena", S.LearnHit, function(v) S.LearnHit = v end)
+	Toggle("Coba animasi baru", S.TryNewAnim, function(v) S.TryNewAnim = v end)
+	Toggle("Parry antisipasi (judi)", S.ParryGamble, function(v) S.ParryGamble = v end)
+	Toggle("Mode pintar", S.SmartMode, function(v) S.SmartMode = v end)
+	Toggle("Coba serangan baru", S.TryNewAtk, function(v) S.TryNewAtk = v end)
+	Toggle("Gerbang arah serang", S.DirGate, function(v) S.DirGate = v end)
+	Slider("Batas kiri-kanan serangan", 1, 16, S.Lateral, function(v) S.Lateral = v end, true)
+	Toggle("Belajar jendela parry", S.LearnWindow, function(v) S.LearnWindow = v end)
+	Toggle("Peluang parry (ping + FPS)", S.PingFPS, function(v) S.PingFPS = v end)
+	Slider("Minimal peluang sukses", 0.1, 1, S.MinChance, function(v) S.MinChance = v end, true)
+	Toggle("Kalibrasi otomatis", S.AutoCal, function(v) S.AutoCal = v end)
+	Toggle("Antisipasi ikut ping + FPS", S.AnticipationPing, function(v) S.AnticipationPing = v end)
+	Toggle("Antisipasi otomatis", S.AutoAnticipation, function(v) S.AutoAnticipation = v end)
+	Toggle("Antisipasi selalu siap", S.AlwaysReady, function(v) S.AlwaysReady = v end)
+	Toggle("Abaikan killer stun", S.IgnoreStun, function(v) S.IgnoreStun = v end)
+	Toggle("Hadap killer pas parry", S.FaceAfter, function(v) S.FaceAfter = v end)
+	Toggle("Equip dagger duluan", S.EquipFirst, function(v) S.EquipFirst = v end)
+	Slider("Jarak equip duluan", 8, 40, S.EquipDist, function(v) S.EquipDist = v end)
+	Toggle("Deteksi lunge", S.DetectLunge, function(v) S.DetectLunge = v end)
+	Toggle("Belajar dari sinyal serangan", S.LearnSignal, function(v) S.LearnSignal = v end)
+	Btn("Reset semua pengaturan parry", function()
+		S.ParrySuccess = 100
+		S.ParryRange = 14
+		S.ParryLead = 0.18
+		S.ParryEarly = 0
+		S.ParryLate = 0.33
+		S.FacingDot = 0
+		S.ParrySend = "game"
+		S.LearnHit = true
+		S.TryNewAnim = true
+		S.ParryGamble = true
+		S.SmartMode = true
+		S.TryNewAtk = true
+		S.DirGate = true
+		S.Lateral = 7
+		S.LearnWindow = true
+		S.PingFPS = true
+		S.MinChance = 0.85
+		S.AutoCal = true
+		S.AnticipationPing = true
+		S.AutoAnticipation = false
+		S.AlwaysReady = false
+		S.IgnoreStun = false
+		S.FaceAfter = false
+		S.EquipFirst = false
+		S.EquipDist = 26
+		S.DetectLunge = true
+		S.LearnSignal = true
+		Notif("Parry settings reset")
+		if CurrentBuild == BuildSurvivor then CurrentBuild() end
+	end)
+
+	Section("CINCIN DAN KERUCUT")
+	Toggle("Cincin dan garis killer", S.Ring, function(v) S.Ring = v end)
+	Toggle("Isi cincin", S.RingFill, function(v) S.RingFill = v end)
+	Toggle("Riak saat killer masuk", S.Ripple, function(v) S.Ripple = v end)
+	Toggle("Kerucut serang killer", S.Cone, function(v) S.Cone = v end)
+	Toggle("Busur kerucut", S.ConeArc, function(v) S.ConeArc = v end)
+	Toggle("Warna pindah halus", S.ColorSmooth, function(v) S.ColorSmooth = v end)
+	Toggle("Tembus tembok", S.ThroughWalls, function(v) S.ThroughWalls = v end)
+	Slider("Tebal cincin", 0.05, 1.5, S.RingThick, function(v) S.RingThick = v end, true)
 
 	Section("DUMPER")
 	Btn("Dump Combat (Killer/Swing/Remotes)", function()
@@ -1883,34 +1994,144 @@ function StopFly()
 	end
 end
 
+local ParryVis = {folder = nil, ring = nil, fill = nil, line = nil, coneL = nil, coneR = nil, hl = nil, col = Color3.new(1,1,1)}
+
+local function destroyParryVis()
+	if ParryVis.folder then
+		pcall(function() ParryVis.folder:Destroy() end)
+	end
+	ParryVis.folder, ParryVis.ring, ParryVis.fill, ParryVis.line = nil, nil, nil, nil
+	ParryVis.coneL, ParryVis.coneR, ParryVis.hl = nil, nil, nil
+	if CirclePart then
+		pcall(function() CirclePart:Destroy() end)
+		CirclePart = nil
+	end
+end
+
+local function ensureParryVis()
+	if ParryVis.folder and ParryVis.folder.Parent then return end
+	local f = Instance.new("Folder")
+	f.Name = "BZX_ParryVis"
+	f.Parent = workspace
+	local function part(name, shape)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Material = Enum.Material.Neon
+		p.Shape = shape or Enum.PartType.Block
+		p.Parent = f
+		return p
+	end
+	ParryVis.folder = f
+	ParryVis.ring = part("Ring", Enum.PartType.Cylinder)
+	ParryVis.fill = part("Fill", Enum.PartType.Cylinder)
+	ParryVis.line = part("Line", Enum.PartType.Block)
+	ParryVis.coneL = part("ConeL", Enum.PartType.Block)
+	ParryVis.coneR = part("ConeR", Enum.PartType.Block)
+	local hl = Instance.new("Highlight")
+	hl.Name = "BZX_ParryHL"
+	hl.Adornee = f
+	hl.FillTransparency = 1
+	hl.OutlineTransparency = 0
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.Parent = f
+	ParryVis.hl = hl
+end
+
 local function UpdateCircle()
-	if not S.Circle then
-		if CirclePart then
-			CirclePart:Destroy()
-			CirclePart = nil
-		end
+	local show = S.Ring or S.Cone or S.Circle
+	if not show then
+		destroyParryVis()
 		return
 	end
-
 	local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 	if not hrp then return end
+	ensureParryVis()
+	local range = S.ParryRange or 14
+	local thick = S.RingThick or 0.45
+	local killer = getKillerCandidate and getKillerCandidate(hrp, math.max(range + 8, 30)) or nil
+	local hot = killer and killer.dist <= range
+	local targetCol = hot and Color3.fromRGB(255, 70, 70) or Color3.fromRGB(235, 235, 235)
+	if S.ColorSmooth then
+		ParryVis.col = ParryVis.col:Lerp(targetCol, 0.18)
+	else
+		ParryVis.col = targetCol
+	end
+	local col = ParryVis.col
+	local y = hrp.Position - Vector3.new(0, 2.9, 0)
 
-	if not CirclePart then
-		CirclePart = Instance.new("Part")
-		CirclePart.Name = "BZXCircle"
-		CirclePart.Anchored = true
-		CirclePart.CanCollide = false
-		CirclePart.Material = Enum.Material.ForceField
-		CirclePart.Color = Color3.fromRGB(255, 255, 255)
-		CirclePart.Transparency = 0.3
-		CirclePart.Shape = Enum.PartType.Cylinder
-		CirclePart.CastShadow = false
-		CirclePart.Parent = workspace
+	ParryVis.ring.Color = col
+	ParryVis.fill.Color = col
+	ParryVis.line.Color = col
+	ParryVis.coneL.Color = col
+	ParryVis.coneR.Color = col
+	if ParryVis.hl then
+		ParryVis.hl.OutlineColor = col
+		ParryVis.hl.Enabled = S.ThroughWalls == true
+		ParryVis.hl.DepthMode = S.ThroughWalls and Enum.HighlightDepthMode.AlwaysOnTop or Enum.HighlightDepthMode.Occluded
 	end
 
-	local size = 3.6 + (S.CircleSize * 1.8)
-	CirclePart.Size = Vector3.new(0.04, size, size)
-	CirclePart.CFrame = CFrame.new(hrp.Position - Vector3.new(0, 2.98, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	if S.Ring then
+		ParryVis.ring.Transparency = 0.15
+		ParryVis.ring.Size = Vector3.new(thick, range * 2, range * 2)
+		ParryVis.ring.CFrame = CFrame.new(y) * CFrame.Angles(0, 0, math.rad(90))
+	else
+		ParryVis.ring.Transparency = 1
+	end
+	if S.Ring and S.RingFill then
+		ParryVis.fill.Transparency = hot and 0.72 or 0.88
+		ParryVis.fill.Size = Vector3.new(0.05, range * 2 - thick, range * 2 - thick)
+		ParryVis.fill.CFrame = CFrame.new(y + Vector3.new(0, 0.02, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	else
+		ParryVis.fill.Transparency = 1
+	end
+	if S.Ripple and hot then
+		ParryVis.fill.Transparency = 0.55 + 0.3 * math.abs(math.sin(tick() * 6))
+	end
+
+	if S.Ring and killer then
+		local a = y
+		local b = killer.hrp.Position - Vector3.new(0, 2.6, 0)
+		local delta = b - a
+		local dist = delta.Magnitude
+		if dist > 0.2 then
+			ParryVis.line.Transparency = 0.25
+			ParryVis.line.Size = Vector3.new(0.08, 0.08, dist)
+			ParryVis.line.CFrame = CFrame.lookAt(a + delta * 0.5, b)
+		else
+			ParryVis.line.Transparency = 1
+		end
+	else
+		ParryVis.line.Transparency = 1
+	end
+
+	if S.Cone and killer then
+		local origin = killer.hrp.Position - Vector3.new(0, 2.4, 0)
+		local look = killer.hrp.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, -1) end
+		flat = flat.Unit
+		local reach = S.ConeArc and range * 0.72 or range
+		local spread = math.rad(28)
+		local function arm(part, ang)
+			local dir = CFrame.fromAxisAngle(Vector3.yAxis, ang) * flat
+			-- dir is Vector3? CFrame * Vector3
+			if typeof(dir) ~= "Vector3" then dir = (CFrame.Angles(0, ang, 0) * CFrame.lookAt(Vector3.zero, flat)).LookVector end
+			local mid = origin + dir * (reach * 0.5)
+			part.Transparency = 0.35
+			part.Size = Vector3.new(0.07, 0.07, reach)
+			part.CFrame = CFrame.lookAt(mid, mid + dir)
+		end
+		arm(ParryVis.coneL, spread)
+		arm(ParryVis.coneR, -spread)
+	else
+		ParryVis.coneL.Transparency = 1
+		ParryVis.coneR.Transparency = 1
+	end
 end
 
 -- ---------- Config (Save / Load / Delete) ----------
@@ -2193,16 +2414,23 @@ UIS.InputEnded:Connect(function(input)
 end)
 
 
--- ---------- Auto Parry (Survivor) + Dumpers ----------
--- VD often does NOT replicate killer AnimationTracks cleanly.
--- We combine: proximity + facing + closing speed + swing-name heuristic.
--- Dumper prints/copies structure so remote path can be fixed offline.
+-- ---------- Auto Parry ----------
+-- Send "game"/"remote" = ReplicatedStorage.Remotes.Items["Parrying Dagger"].parry
+-- Anim tracks often do not replicate; BasicAttack / Lunge / AttackEvent do.
 
 local lastParry = 0
 local lastKillerDist = {}
+local lastKillerPos = {}
 local lastLiveLog = 0
 local cachedParryRemote = nil
 local cachedParryRemoteAt = 0
+local killerAttackUntil = {}
+local attackStamp = {}
+local learnedDelay = {}
+local parryLockUntil = 0
+local missStreak = 0
+local lastHealth = nil
+local parryArmedUntil = 0
 
 local SWING_KEYS = {
 	"attack", "swing", "slash", "lunge", "m1", "hit", "strike",
@@ -2211,7 +2439,7 @@ local SWING_KEYS = {
 }
 
 local function parryRange()
-	return math.clamp(2.5 + (S.CircleSize * 0.9), 3, 8)
+	return S.ParryRange or 14
 end
 
 local function isSurvivorTeam(plr)
@@ -2220,7 +2448,7 @@ local function isSurvivorTeam(plr)
 	return tn:find("survivor", 1, true) or tn:find("innocent", 1, true) or tn:find("civilian", 1, true)
 end
 
-local function getKillerCandidate(myHRP, range)
+function getKillerCandidate(myHRP, range)
 	local best, bestDist = nil, range
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr == LP then continue end
@@ -2245,28 +2473,17 @@ local function listPlayingAnims(hum)
 	local tracks = {}
 	pcall(function()
 		local anim = hum:FindFirstChildOfClass("Animator")
-		if anim then
-			tracks = anim:GetPlayingAnimationTracks()
-		end
+		if anim then tracks = anim:GetPlayingAnimationTracks() end
 	end)
 	if #tracks == 0 then
-		pcall(function()
-			tracks = hum:GetPlayingAnimationTracks()
-		end)
+		pcall(function() tracks = hum:GetPlayingAnimationTracks() end)
 	end
 	for _, t in ipairs(tracks) do
 		local id = ""
 		pcall(function()
 			if t.Animation then id = tostring(t.Animation.AnimationId or "") end
 		end)
-		out[#out + 1] = {
-			name = t.Name,
-			id = id,
-			speed = t.Speed,
-			time = t.TimePosition,
-			len = t.Length,
-			weight = t.WeightCurrent,
-		}
+		out[#out + 1] = {name = t.Name, id = id, time = t.TimePosition, len = t.Length}
 	end
 	return out
 end
@@ -2274,242 +2491,66 @@ end
 local function isSwinging(char)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum then return false, nil end
-	-- attribute flags
 	for _, key in ipairs({"Attacking", "IsAttacking", "Swinging", "Lunge", "M1"}) do
 		local v = char:GetAttribute(key) or hum:GetAttribute(key)
 		if v == true or v == 1 then return true, "attr:" .. key end
 	end
-	local tracks = listPlayingAnims(hum)
-	for _, t in ipairs(tracks) do
+	for _, t in ipairs(listPlayingAnims(hum)) do
 		local blob = (t.name .. " " .. t.id):lower()
 		for _, k in ipairs(SWING_KEYS) do
-			if blob:find(k, 1, true) then
-				return true, t.name
-			end
-		end
-	end
-	-- tool in character named attack-ish + activated
-	for _, t in ipairs(char:GetChildren()) do
-		if t:IsA("Tool") then
-			local n = t.Name:lower()
-			if t:GetAttribute("Activated") == true then
-				return true, "tool:" .. t.Name
-			end
-			-- many games use BoolValue
-			local act = t:FindFirstChild("Activated") or t:FindFirstChild("Attacking")
-			if act and act:IsA("BoolValue") and act.Value then
-				return true, "toolval:" .. t.Name
-			end
+			if blob:find(k, 1, true) then return true, t.id ~= "" and t.id or t.name end
 		end
 	end
 	return false, nil
 end
 
-local function shouldParry(info, myHRP, sens)
-	local dist = info.dist
-	local range = math.min(parryRange(), 8)
-	if dist > range then return false, nil end
-
-	local toMe = (myHRP.Position - info.hrp.Position)
-	local flat = Vector3.new(toMe.X, 0, toMe.Z)
-	local facing = 0
-	if flat.Magnitude > 0.05 then
-		local look = info.hrp.CFrame.LookVector
-		local lookFlat = Vector3.new(look.X, 0, look.Z)
-		if lookFlat.Magnitude > 0.05 then
-			facing = lookFlat.Unit:Dot(flat.Unit)
-		end
-	end
-
-	local prev = lastKillerDist[info.plr]
-	lastKillerDist[info.plr] = dist
-	local closing = 0
-	if prev then closing = prev - dist end
-
-	local swinging, swingName = isSwinging(info.char)
-	local netAtk = isKillerAttacking(info.plr)
-	if netAtk then
-		swinging = true
-		swingName = swingName or "net_attack"
-	end
-	local closeBand = math.clamp(2.0 + sens * 0.15, 2.0, 4.0)
-
-	if S.ParryNeedSwing then
-		if swinging and dist <= range then
-			return true, "swing:" .. tostring(swingName)
-		end
-		-- very close + facing (anim often missing on client)
-		if dist <= closeBand and facing >= 0.25 then
-			return true, "close_face"
-		end
-		if dist <= 2.2 then
-			return true, "point_blank"
-		end
-		return false, nil
-	end
-
-	if swinging and dist <= range then
-		return true, "swing:" .. tostring(swingName)
-	end
-	if dist <= closeBand then
-		return true, "close"
-	end
-	if facing >= 0.45 and closing > 0.05 and dist <= range then
-		return true, "approach"
-	end
-	return false, nil
-end
-
--- broad remote discovery
-local function findParryRemotes()
-	local found = {}
-	local rs = game:GetService("ReplicatedStorage")
-	local function consider(obj)
-		if not (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then return end
-		local path = obj:GetFullName()
-		local blob = path:lower()
-		if blob:find("parry", 1, true)
-			or blob:find("dagger", 1, true)
-			or blob:find("counter", 1, true)
-			or blob:find("guard", 1, true) then
-			found[#found + 1] = obj
-		end
-	end
-	-- known path first
-	local items = rs:FindFirstChild("Remotes") and rs.Remotes:FindFirstChild("Items")
-	if items then
-		local folder = items:FindFirstChild("Parrying Dagger")
-		if folder then
-			local p = folder:FindFirstChild("parry")
-			if p then found[#found + 1] = p end
-		end
-	end
-	for _, d in ipairs(rs:GetDescendants()) do
-		consider(d)
-	end
-	-- also scan player gui remotes rarely parented under packages
-	return found
-end
-
-local function getParryRemote()
-	if cachedParryRemote and cachedParryRemote.Parent and (tick() - cachedParryRemoteAt) < 8 then
-		return cachedParryRemote
-	end
-	-- exact path from live dump
-	local rs = game:GetService("ReplicatedStorage")
-	local exact = rs:FindFirstChild("Remotes")
-	exact = exact and exact:FindFirstChild("Items")
-	exact = exact and exact:FindFirstChild("Parrying Dagger")
-	exact = exact and exact:FindFirstChild("parry")
-	if exact and (exact:IsA("RemoteEvent") or exact:IsA("RemoteFunction")) then
-		cachedParryRemote = exact
-		cachedParryRemoteAt = tick()
-		return exact
-	end
-	local list = findParryRemotes()
-	for _, r in ipairs(list) do
-		if r.Name:lower() == "parry" then
-			cachedParryRemote = r
-			cachedParryRemoteAt = tick()
-			return r
-		end
-	end
-	if list[1] then
-		cachedParryRemote = list[1]
-		cachedParryRemoteAt = tick()
-		return list[1]
-	end
-	return nil
-end
-
-local function fireRemote(remote)
-	if not remote then return false, "nil" end
-	local ok, err = pcall(function()
-		if remote:IsA("RemoteEvent") then
-			remote:FireServer()
-		elseif remote:IsA("RemoteFunction") then
-			remote:InvokeServer()
-		end
-	end)
-	return ok, err
-end
-
-local function doParry()
-	if tick() - lastParry < 0.45 then return false end
-	lastParry = tick()
-
-	local fired = false
-	local notes = {}
-
-	-- PRIMARY: exact Parrying Dagger.parry remote
-	local remote = getParryRemote()
-	if remote then
-		local ok, err = fireRemote(remote)
-		notes[#notes + 1] = "remote=" .. remote:GetFullName() .. " ok=" .. tostring(ok)
-		if ok then fired = true end
-		if not ok and err then notes[#notes + 1] = tostring(err) end
-	else
-		notes[#notes + 1] = "remote=MISSING"
-	end
-
-	-- tool activate (safe)
-	pcall(function()
-		local char = LP.Character
-		if not char then return end
-		for _, t in ipairs(char:GetChildren()) do
-			if t:IsA("Tool") then
-				local n = t.Name:lower()
-				if n:find("parry", 1, true) or n:find("dagger", 1, true) or n:find("counter", 1, true) then
-					pcall(function() t:Activate() end)
-					notes[#notes + 1] = "tool=" .. t.Name
-					fired = true
-				end
-			end
-		end
-	end)
-
-	-- gui button (NEVER read .Text on ImageButton directly)
-	pcall(function()
-		local pg = LP:FindFirstChild("PlayerGui")
-		if not pg then return end
-		for _, gui in ipairs(pg:GetDescendants()) do
-			if gui:IsA("ImageButton") or gui:IsA("TextButton") then
-				local text = ""
-				pcall(function()
-					if gui:IsA("TextButton") then text = tostring(gui.Text or "") end
-				end)
-				local blob = (gui.Name .. " " .. text):lower()
-				if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then
-					pcall(function()
-						if firesignal then firesignal(gui.MouseButton1Click) end
-					end)
-					pcall(function()
-						gui.MouseButton1Click:Fire()
-					end)
-					notes[#notes + 1] = "gui=" .. gui.Name
-					fired = true
-					break
-				end
-			end
-		end
-	end)
-
-	print("[BZX Parry] " .. table.concat(notes, " | "))
-	return fired
-end
-
-
--- Attack replication from dump: Attacks.BasicAttack / Lunge / hit / AttackEvent
-local killerAttackUntil = {} -- [player] = tick deadline
-local function markKillerAttack(plr, dur)
+local function markKillerAttack(plr, dur, kind)
 	if not plr then return end
-	dur = dur or 0.55
-	killerAttackUntil[plr] = tick() + dur
+	killerAttackUntil[plr] = tick() + (dur or 0.55)
+	local stamp = attackStamp[plr]
+	if not stamp or tick() - stamp.t > 0.35 then
+		attackStamp[plr] = {t = tick(), kind = kind or "net", animId = kind or "net"}
+	end
 end
 
 local function isKillerAttacking(plr)
 	local t = killerAttackUntil[plr]
 	return t ~= nil and tick() < t
+end
+
+local function killerStunned(info)
+	local hum = info.hum
+	if not hum then return false end
+	if hum.PlatformStand and hum.WalkSpeed < 2 then return true end
+	local ch = info.char
+	if ch and (ch:GetAttribute("Stunned") or ch:GetAttribute("Stun")) then return true end
+	return false
+end
+
+local function lateralOffset(info, myHRP)
+	local rel = myHRP.Position - info.hrp.Position
+	local flat = Vector3.new(rel.X, 0, rel.Z)
+	local look = info.hrp.CFrame.LookVector
+	local lookFlat = Vector3.new(look.X, 0, look.Z)
+	if lookFlat.Magnitude < 0.05 or flat.Magnitude < 0.05 then return 0, 0 end
+	lookFlat = lookFlat.Unit
+	local facing = lookFlat:Dot(flat.Unit)
+	local along = flat:Dot(lookFlat)
+	local lat = (flat - lookFlat * along).Magnitude
+	return lat, facing
+end
+
+local function pingSeconds()
+	local ok, p = pcall(function() return LP:GetNetworkPing() end)
+	if ok and type(p) == "number" then return p end
+	return 0.08
+end
+
+local function successChance(dt)
+	local ping = pingSeconds()
+	local fps = 1 / math.max(dt or 0.016, 1 / 240)
+	local pen = ping * 1.6 + (8 / fps)
+	return math.clamp(1 - pen, 0.15, 0.99)
 end
 
 task.spawn(function()
@@ -2518,30 +2559,27 @@ task.spawn(function()
 		if not remote then return end
 		if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
 			remote.OnClientEvent:Connect(function(...)
-				-- try resolve attacker from args
+				if not S.LearnSignal and not S.AutoParry then return end
 				local args = {...}
 				local attacker = nil
 				for i = 1, #args do
 					local a = args[i]
 					if typeof(a) == "Instance" then
 						if a:IsA("Player") then attacker = a
-						elseif a:IsA("Model") then
-							attacker = Players:GetPlayerFromCharacter(a)
-						end
+						elseif a:IsA("Model") then attacker = Players:GetPlayerFromCharacter(a) end
 					end
 				end
-				-- if no player in args, mark nearest killer
 				if not attacker then
 					local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 					if myHRP then
-						local info = getKillerCandidate(myHRP, 20)
+						local info = getKillerCandidate(myHRP, (S.ParryRange or 14) + 10)
 						if info then attacker = info.plr end
 					end
 				end
 				if attacker and attacker ~= LP then
-					markKillerAttack(attacker, dur or 0.6)
+					markKillerAttack(attacker, dur or 0.6, label)
 					if S.DumpLive then
-						print("[BZX Attack] ", label, " from ", attacker.Name)
+						print("[BZX Attack]", label, attacker.Name)
 					end
 				end
 			end)
@@ -2551,40 +2589,283 @@ task.spawn(function()
 	if rem then
 		local atk = rem:FindFirstChild("Attacks")
 		if atk then
-			hookRemote(atk:FindFirstChild("BasicAttack"), "BasicAttack", 0.65)
-			hookRemote(atk:FindFirstChild("Lunge"), "Lunge", 0.75)
-			hookRemote(atk:FindFirstChild("hit"), "hit", 0.4)
-			hookRemote(atk:FindFirstChild("AfterAttack"), "AfterAttack", 0.35)
+			hookRemote(atk:FindFirstChild("BasicAttack"), "BasicAttack", 0.7)
+			hookRemote(atk:FindFirstChild("Lunge"), "Lunge", 0.8)
+			hookRemote(atk:FindFirstChild("hit"), "hit", 0.35)
+			hookRemote(atk:FindFirstChild("AfterAttack"), "AfterAttack", 0.3)
 			hookRemote(atk:FindFirstChild("AttackLock"), "AttackLock", 0.5)
-			hookRemote(atk:FindFirstChild("TrailEvent"), "Trail", 0.5)
+			hookRemote(atk:FindFirstChild("TrailEvent"), "Trail", 0.45)
 		end
-		hookRemote(rem:FindFirstChild("AttackEvent"), "AttackEvent", 0.6)
+		hookRemote(rem:FindFirstChild("AttackEvent"), "AttackEvent", 0.65)
 	end
 end)
 
-local function TryAutoParry()
+local function findParryRemotes()
+	local found = {}
+	local rs = game:GetService("ReplicatedStorage")
+	local function consider(obj)
+		if not (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then return end
+		local blob = obj:GetFullName():lower()
+		if blob:find("parry", 1, true) or blob:find("dagger", 1, true) then
+			found[#found + 1] = obj
+		end
+	end
+	local items = rs:FindFirstChild("Remotes") and rs.Remotes:FindFirstChild("Items")
+	if items then
+		local folder = items:FindFirstChild("Parrying Dagger")
+		if folder then
+			local pr = folder:FindFirstChild("parry")
+			if pr then found[#found + 1] = pr end
+		end
+	end
+	for _, d in ipairs(rs:GetDescendants()) do consider(d) end
+	return found
+end
+
+local function getParryRemote()
+	if cachedParryRemote and cachedParryRemote.Parent and (tick() - cachedParryRemoteAt) < 8 then
+		return cachedParryRemote
+	end
+	local rs = game:GetService("ReplicatedStorage")
+	local exact = rs:FindFirstChild("Remotes")
+	exact = exact and exact:FindFirstChild("Items")
+	exact = exact and exact:FindFirstChild("Parrying Dagger")
+	exact = exact and exact:FindFirstChild("parry")
+	if exact then
+		cachedParryRemote = exact
+		cachedParryRemoteAt = tick()
+		return exact
+	end
+	for _, r in ipairs(findParryRemotes()) do
+		if r.Name:lower() == "parry" then
+			cachedParryRemote = r
+			cachedParryRemoteAt = tick()
+			return r
+		end
+	end
+	return nil
+end
+
+local function fireRemote(remote)
+	if not remote then return false, "nil" end
+	local ok, err = pcall(function()
+		if remote:IsA("RemoteEvent") then remote:FireServer()
+		elseif remote:IsA("RemoteFunction") then remote:InvokeServer() end
+	end)
+	return ok, err
+end
+
+local function equipDagger()
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	local function score(n)
+		n = n:lower()
+		if n:find("parry", 1, true) or n:find("dagger", 1, true) then return 2 end
+		return 0
+	end
+	local held = char:FindFirstChildOfClass("Tool")
+	if held and score(held.Name) > 0 then return end
+	local bp = LP:FindFirstChild("Backpack")
+	if not bp then return end
+	for _, t in ipairs(bp:GetChildren()) do
+		if t:IsA("Tool") and score(t.Name) > 0 then
+			pcall(function() hum:EquipTool(t) end)
+			return
+		end
+	end
+end
+
+local function doParry(info)
+	if tick() < parryLockUntil then return false end
+	if tick() - lastParry < 0.45 then return false end
+	if S.ParrySuccess < 100 then
+		if math.random(1, 100) > S.ParrySuccess then return false end
+	end
+	lastParry = tick()
+	parryArmedUntil = tick() + 0.55
+	local mode = S.ParrySend or "game"
+	local notes = {}
+	local fired = false
+	if mode == "game" or mode == "remote" then
+		local remote = getParryRemote()
+		if remote then
+			local ok, err = fireRemote(remote)
+			notes[#notes + 1] = "remote ok=" .. tostring(ok)
+			fired = ok
+			if err then notes[#notes + 1] = tostring(err) end
+		else
+			notes[#notes + 1] = "remote missing"
+		end
+	end
+	if mode == "input" or mode == "game" then
+		pcall(function()
+			local char = LP.Character
+			if not char then return end
+			for _, t in ipairs(char:GetChildren()) do
+				if t:IsA("Tool") then
+					local n = t.Name:lower()
+					if n:find("parry", 1, true) or n:find("dagger", 1, true) then
+						t:Activate()
+						notes[#notes + 1] = "tool"
+						fired = true
+					end
+				end
+			end
+		end)
+	end
+	if mode == "input" then
+		pcall(function()
+			VIM:SendKeyEvent(true, Enum.KeyCode.F, false, game)
+			task.delay(0.03, function()
+				VIM:SendKeyEvent(false, Enum.KeyCode.F, false, game)
+			end)
+		end)
+		notes[#notes + 1] = "keyF"
+	end
+	if S.FaceAfter and info and info.hrp and Cam then
+		pcall(function()
+			local pos = Cam.CFrame.Position
+			Cam.CFrame = CFrame.lookAt(pos, info.hrp.Position)
+		end)
+	end
+	print("[BZX Parry] " .. mode .. " " .. table.concat(notes, " | "))
+	return fired
+end
+
+local function noteDamageResult()
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	local hp = hum.Health
+	if lastHealth and hp < lastHealth - 1 and tick() < parryArmedUntil + 0.15 then
+		missStreak = missStreak + 1
+		if S.AutoCal then
+			S.ParryLead = math.clamp((S.ParryLead or 0.18) + 0.02, 0, 0.45)
+		end
+		if (S.ParryGamble or S.AutoAnticipation) and missStreak >= 1 then
+			parryLockUntil = tick() + (missStreak >= 3 and 60 or 60)
+		end
+		print("[BZX Parry] hit through parry, streak", missStreak)
+	elseif lastHealth and hp >= lastHealth and tick() < parryArmedUntil then
+		missStreak = 0
+		if S.AutoCal then
+			S.ParryLead = math.clamp((S.ParryLead or 0.18) - 0.005, 0.05, 0.45)
+		end
+	end
+	lastHealth = hp
+end
+
+local function shouldParry(info, myHRP, dt)
+	if tick() < parryLockUntil then return false, "lock" end
+	local dist = info.dist
+	local range = parryRange()
+	if dist > range + 6 then return false, nil end
+
+	if S.IgnoreStun and killerStunned(info) then return false, "stun" end
+
+	local lat, facing = lateralOffset(info, myHRP)
+	if facing < (S.FacingDot or 0) and dist > 3 then return false, "angle" end
+	if S.DirGate and lat > (S.Lateral or 7) and dist > 3.5 then return false, "lateral" end
+
+	local prev = lastKillerDist[info.plr]
+	lastKillerDist[info.plr] = dist
+	local closing = 0
+	if prev then closing = prev - dist end
+	local prevPos = lastKillerPos[info.plr]
+	lastKillerPos[info.plr] = info.hrp.Position
+	local speed = 0
+	if prevPos and dt and dt > 0 then
+		speed = (info.hrp.Position - prevPos).Magnitude / dt
+	end
+
+	local swinging, swingId = isSwinging(info.char)
+	local net = isKillerAttacking(info.plr)
+	if net then swinging = true end
+	if swinging and S.LearnHit then
+		local id = tostring(swingId or "swing")
+		local stamp = attackStamp[info.plr]
+		if not stamp or tick() - stamp.t > 0.4 then
+			attackStamp[info.plr] = {t = tick(), kind = "anim", animId = id}
+		end
+		if not learnedDelay[id] and (S.TryNewAnim or S.TryNewAtk) then
+			learnedDelay[id] = 0.42
+		end
+	end
+
+	local lunge = S.DetectLunge and closing > 0.35 and speed > 18 and facing > 0.2
+	if lunge then
+		markKillerAttack(info.plr, 0.45, "lunge-speed")
+		swinging = true
+	end
+
+	local stamp = attackStamp[info.plr]
+	local delay = 0.42
+	if stamp and stamp.animId and learnedDelay[stamp.animId] then
+		delay = learnedDelay[stamp.animId]
+	end
+	local ping = pingSeconds()
+	if S.AnticipationPing then
+		delay = math.max(0.12, delay - ping * 0.5)
+	end
+	local hitAt = stamp and (stamp.t + delay) or nil
+	local now = tick()
+	local inWindow = false
+	if hitAt then
+		local fireAt = hitAt - (S.ParryLead or 0) - (S.ParryEarly or 0)
+		local late = hitAt + (S.ParryLate or 0.2)
+		inWindow = now >= fireAt and now <= late and dist <= range + 1
+	end
+
+	local chance = successChance(dt)
+	local confirmed = net or inWindow or lunge
+	if S.PingFPS and S.SmartMode and not confirmed and chance < (S.MinChance or 0.85) then
+		return false, "chance"
+	end
+
+	if S.EquipFirst and dist <= (S.EquipDist or 26) then
+		equipDagger()
+	end
+
+	if confirmed and dist <= range then
+		return true, net and "signal" or (lunge and "lunge" or "window")
+	end
+
+	local smart = S.SmartMode
+	if smart and not (S.ParryGamble or S.AlwaysReady or S.AutoAnticipation) then
+		return false, nil
+	end
+
+	local tti = (speed > 4) and (dist / speed) or 99
+	if (S.AutoAnticipation or S.AlwaysReady) and dist <= range and tti < 0.8 and facing > (S.FacingDot or 0) then
+		return true, "anticipate"
+	end
+	if S.ParryGamble and dist <= math.min(range, 8) and facing > 0.15 and (closing > 0.05 or dist < 4) then
+		return true, "gamble"
+	end
+	if not smart and dist <= range and (swinging or dist < 3.2) then
+		return true, "close"
+	end
+	return false, nil
+end
+
+local function TryAutoParry(dt)
+	noteDamageResult()
 	if not S.AutoParry then return end
-	if tick() - lastParry < 0.5 then return end
 	local myChar = LP.Character
 	local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
 	if not myHRP then return end
-
-	local range = parryRange()
-	local sens = math.clamp(S.ParrySens, 1, 10)
-	local info = getKillerCandidate(myHRP, range)
+	local info = getKillerCandidate(myHRP, (S.ParryRange or 14) + 12)
 	if not info then return end
-
-	local ok, reason = shouldParry(info, myHRP, sens)
+	local ok, reason = shouldParry(info, myHRP, dt or 0.016)
 	if ok then
-		print(string.format("[BZX Parry] trigger=%s dist=%.1f killer=%s", tostring(reason), info.dist, info.plr.Name))
-		doParry()
-	elseif S.DumpLive and tick() - lastLiveLog > 0.8 then
+		print(string.format("[BZX Parry] trigger=%s dist=%.1f", tostring(reason), info.dist))
+		doParry(info)
+	elseif S.DumpLive and tick() - lastLiveLog > 0.8 and info.dist <= (S.ParryRange or 14) then
+		lastLiveLog = tick()
 		local swinging, sn = isSwinging(info.char)
-		if swinging or info.dist <= range then
-			lastLiveLog = tick()
-			print(string.format("[BZX Live] killer=%s dist=%.1f swing=%s name=%s",
-				info.plr.Name, info.dist, tostring(swinging), tostring(sn)))
-		end
+		print(string.format("[BZX Live] %s dist=%.1f swing=%s net=%s",
+			info.plr.Name, info.dist, tostring(swinging), tostring(isKillerAttacking(info.plr))))
 	end
 end
 
@@ -2748,89 +3029,126 @@ end
 -- ----- Avatar copy / Accessories -----
 local WornAccessories = {}
 
+local avatarVisual = nil
+local avatarSync = nil
+local hiddenParts = {}
+
+function ClearAvatarVisual()
+	if avatarSync then
+		avatarSync:Disconnect()
+		avatarSync = nil
+	end
+	if avatarVisual then
+		pcall(function() avatarVisual:Destroy() end)
+		avatarVisual = nil
+	end
+	for _, rec in ipairs(hiddenParts) do
+		local inst = rec.inst
+		if inst and inst.Parent then
+			pcall(function()
+				if inst:IsA("BasePart") then
+					inst.LocalTransparencyModifier = rec.v or 0
+				elseif inst:IsA("Decal") or inst:IsA("Texture") then
+					inst.Transparency = rec.v or 0
+				end
+			end)
+		end
+	end
+	table.clear(hiddenParts)
+end
+
+local function hideCharVisual(char, hrp)
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsDescendantOf(avatarVisual or Instance.new("Folder")) then
+			-- skip
+		elseif d:IsA("BasePart") and d ~= hrp then
+			hiddenParts[#hiddenParts + 1] = {inst = d, v = d.LocalTransparencyModifier}
+			d.LocalTransparencyModifier = 1
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			hiddenParts[#hiddenParts + 1] = {inst = d, v = d.Transparency}
+			d.Transparency = 1
+		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") then
+			if not d:IsDescendantOf(avatarVisual or char) or (avatarVisual and not d:IsDescendantOf(avatarVisual)) then
+				pcall(function() d.Enabled = false end)
+			end
+		end
+	end
+end
+
 function CopyAvatarFromUserId(userId)
 	userId = tonumber(userId)
 	if not userId then error("bad userId") end
+	local char = LP.Character or LP.CharacterAdded:Wait()
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char:WaitForChild("HumanoidRootPart", 6)
+	if not hrp then error("no hrp") end
 
-	local char = LP.Character
-	if not char then
-		char = LP.CharacterAdded:Wait()
-	end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if not hum then
-		hum = char:WaitForChild("Humanoid", 8)
-	end
-	if not hum then error("no humanoid") end
-
+	pcall(ClearAvatarVisual)
 	pcall(ClearWornAccessories)
 
-	local desc
-	pcall(function()
-		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
-	end)
-	if desc then
-		pcall(function()
-			hum:ApplyDescription(desc)
-		end)
+	-- Full body from the account. Do NOT ApplyDescription on the VD rig:
+	-- that call was replacing the body with the default feminine R15 package.
+	local model = Players:CreateHumanoidModelFromUserIdAsync(userId)
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("ModuleScript") then
+			pcall(function() d:Destroy() end)
+		end
+	end
+	local oldHum = model:FindFirstChildOfClass("Humanoid")
+	if oldHum then oldHum:Destroy() end
+	local animate = model:FindFirstChild("Animate")
+	if animate then animate:Destroy() end
+
+	model.Name = "BZX_AvatarVisual"
+	for _, p in ipairs(model:GetDescendants()) do
+		if p:IsA("BasePart") then
+			p.CanCollide = false
+			p.CanTouch = false
+			p.CanQuery = false
+			p.Massless = true
+			p.Anchored = true
+		elseif p:IsA("ParticleEmitter") or p:IsA("Trail") or p:IsA("Beam") or p:IsA("Fire") or p:IsA("Sparkles") or p:IsA("Smoke") then
+			pcall(function() p.Enabled = true end)
+		end
 	end
 
-	local model
-	local okM, errM = pcall(function()
-		model = Players:CreateHumanoidModelFromUserIdAsync(userId)
-	end)
-	local n = 0
-	if okM and model then
-		-- clothes / colors first
-		for _, className in ipairs({"Shirt", "Pants", "ShirtGraphic", "BodyColors", "CharacterMesh"}) do
-			local src = model:FindFirstChildOfClass(className)
-			if src then
-				local old = char:FindFirstChildOfClass(className)
-				if old then pcall(function() old:Destroy() end) end
-				src:Clone().Parent = char
-				n = n + 1
-			end
-		end
-		-- every accessory
-		for _, ch in ipairs(model:GetChildren()) do
-			if ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Accoutrement") then
-				local c = ch:Clone()
-				if attachToCharacter(c, char, hum) then
-					WornAccessories[#WornAccessories + 1] = c
-					n = n + 1
-				end
-			end
-		end
-		-- layered clothing if present
-		for _, d in ipairs(model:GetDescendants()) do
-			if d:IsA("WrapLayer") or d:IsA("LayeredClothing") then
-				-- skip deep layered; description path handles when allowed
-			end
-		end
-		model:Destroy()
-	end
-
-	-- description accessory IDs as extra wear
-	if desc then
-		local slots = {
-			desc.HatAccessory, desc.HairAccessory, desc.FaceAccessory,
-			desc.NeckAccessory, desc.ShoulderAccessory, desc.FrontAccessory,
-			desc.BackAccessory, desc.WaistAccessory,
-		}
-		for _, csv in ipairs(slots) do
-			if type(csv) == "string" and csv ~= "" then
-				for id in string.gmatch(csv, "%d+") do
-					local okw = pcall(function() WearAccessory(tonumber(id), id) end)
-					if okw then n = n + 1 end
+	local head = model:FindFirstChild("Head")
+	local accOff = {}
+	if head then
+		for _, acc in ipairs(model:GetChildren()) do
+			if acc:IsA("Accessory") or acc:IsA("Hat") or acc:IsA("Accoutrement") then
+				local handle = acc:FindFirstChild("Handle")
+				if handle and handle:IsA("BasePart") then
+					accOff[handle] = head.CFrame:ToObjectSpace(handle.CFrame)
 				end
 			end
 		end
 	end
 
-	if n == 0 and not desc then
-		error("copy failed: " .. tostring(errM))
-	end
-	Notif("Avatar parts: " .. tostring(n))
-	print("[BZX] CopyAvatar done n=", n, "userId=", userId)
+	avatarVisual = model
+	hideCharVisual(char, hrp)
+	model.Parent = char
+
+	avatarSync = RS.RenderStepped:Connect(function(dt)
+		if not model.Parent or not char.Parent or not hrp.Parent then return end
+		for _, p in ipairs(model:GetChildren()) do
+			if p:IsA("BasePart") then
+				local real = char:FindFirstChild(p.Name)
+				if real and real:IsA("BasePart") then
+					p.CFrame = real.CFrame
+				end
+			end
+		end
+		local vh = model:FindFirstChild("Head")
+		if vh then
+			for handle, off in pairs(accOff) do
+				if handle.Parent then
+					handle.CFrame = vh.CFrame * off
+				end
+			end
+		end
+	end)
+	Notif("Avatar body copied")
+	print("[BZX] CopyAvatar visual userId", userId)
 end
 
 function CopyAvatarFromName(userName)
@@ -2950,6 +3268,95 @@ local function findAccessoryIn(model)
 	return nil
 end
 
+local EFFECT_KIND = {
+	[215718515] = "fire",
+	[17885082773] = "fire",
+	[74891470] = "ice",
+	[18300127474] = "ice",
+	[105655471579228] = "gold",
+	[128217885] = "spark_orange",
+	[226189871] = "spark_green",
+	[141742418] = "ice",
+	[150381051] = "spark_purple",
+	[1180433861] = "spark_gold",
+	[1474657] = "spark_orange",
+}
+
+local function addAccessoryEffect(root, assetId)
+	if not root then return end
+	local handle = root:IsA("BasePart") and root or root:FindFirstChild("Handle", true)
+	if not handle or not handle:IsA("BasePart") then return end
+	for _, d in ipairs(root:GetDescendants()) do
+		if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Smoke") or d:IsA("PointLight") then
+			pcall(function()
+				d.Enabled = true
+				if d:IsA("ParticleEmitter") and d.Rate < 8 then d.Rate = 28 end
+			end)
+		end
+	end
+	if handle:FindFirstChild("BZX_FX") then return end
+	local kind = EFFECT_KIND[tonumber(assetId)]
+	if not kind then
+		local n = root.Name:lower()
+		if n:find("fiery") or n:find("fire") or n:find("nether") then kind = "fire"
+		elseif n:find("frozen") or n:find("ice") or n:find("frigid") or n:find("winter") then kind = "ice"
+		elseif n:find("fairy") then kind = "spark_gold"
+		else return end
+	end
+	local mark = Instance.new("Folder")
+	mark.Name = "BZX_FX"
+	mark.Parent = handle
+	local pe = Instance.new("ParticleEmitter")
+	pe.Name = "BZX_PE"
+	pe.LightEmission = 0.85
+	pe.LockedToPart = false
+	pe.Lifetime = NumberRange.new(0.35, 0.8)
+	pe.Speed = NumberRange.new(1.2, 4.5)
+	pe.Rotation = NumberRange.new(0, 360)
+	pe.RotSpeed = NumberRange.new(-80, 80)
+	pe.SpreadAngle = Vector2.new(28, 28)
+	pe.Rate = 36
+	pe.Enabled = true
+	local light = Instance.new("PointLight")
+	light.Name = "BZX_Light"
+	light.Range = 10
+	light.Brightness = 2.2
+	light.Parent = handle
+	if kind == "fire" then
+		pe.Texture = "rbxasset://textures/particles/fire_main.dds"
+		pe.Color = ColorSequence.new(Color3.fromRGB(255, 220, 80), Color3.fromRGB(255, 60, 0))
+		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 0.1)})
+		light.Color = Color3.fromRGB(255, 120, 30)
+	elseif kind == "ice" then
+		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = ColorSequence.new(Color3.fromRGB(180, 245, 255), Color3.fromRGB(80, 180, 255))
+		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0)})
+		pe.Rate = 42
+		light.Color = Color3.fromRGB(80, 210, 255)
+	elseif kind == "spark_orange" then
+		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = ColorSequence.new(Color3.fromRGB(255, 170, 40))
+		pe.Size = NumberSequence.new(0.45)
+		light.Color = Color3.fromRGB(255, 150, 40)
+	elseif kind == "spark_green" then
+		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = ColorSequence.new(Color3.fromRGB(80, 255, 90))
+		pe.Size = NumberSequence.new(0.45)
+		light.Color = Color3.fromRGB(40, 255, 80)
+	elseif kind == "spark_purple" then
+		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = ColorSequence.new(Color3.fromRGB(190, 80, 255))
+		pe.Size = NumberSequence.new(0.45)
+		light.Color = Color3.fromRGB(180, 60, 255)
+	else
+		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		pe.Color = ColorSequence.new(Color3.fromRGB(255, 220, 90))
+		pe.Size = NumberSequence.new(0.4)
+		light.Color = Color3.fromRGB(255, 210, 80)
+	end
+	pe.Parent = handle
+end
+
 local function attachToCharacter(acc, char, hum)
 	acc.Name = "BZX_Acc_" .. tostring(acc.Name):gsub("^BZX_Acc_", "")
 	-- force visibility on all parts
@@ -3023,6 +3430,7 @@ function WearAccessory(assetId, label)
 		local clone = acc:Clone()
 		if attachToCharacter(clone, char, hum) then
 			WornAccessories[#WornAccessories + 1] = clone
+			addAccessoryEffect(clone, assetId)
 			if model and model ~= acc then pcall(function() model:Destroy() end) end
 			print("[BZX] Wear physical OK", assetId)
 			return
@@ -3033,6 +3441,7 @@ function WearAccessory(assetId, label)
 		clone.Name = "BZX_Acc_" .. tostring(assetId)
 		clone.Parent = char
 		WornAccessories[#WornAccessories + 1] = clone
+		addAccessoryEffect(clone, assetId)
 		pcall(function() model:Destroy() end)
 		print("[BZX] Wear model parent OK", assetId)
 		return
@@ -3342,7 +3751,7 @@ function UpdateESPLight()
 end
 
 -- ========== MAIN LOOP ==========
-RS.RenderStepped:Connect(function()
+RS.RenderStepped:Connect(function(dt)
 	-- Korblox maintain (throttled inside Enforce path via gift check)
 	if S.Korblox then
 		local ch = LP.Character
@@ -3468,7 +3877,7 @@ RS.RenderStepped:Connect(function()
 	end
 
 	UpdateCircle()
-	TryAutoParry()
+	TryAutoParry(dt)
 	if UpdateESPLight then UpdateESPLight() end
 end)
 
@@ -3619,6 +4028,7 @@ task.spawn(function()
 end)
 
 LP.CharacterAdded:Connect(function()
+	pcall(ClearAvatarVisual)
 	ClearKorbloxOverlay()
 	OrigRightLegDesc = nil
 	task.wait(0.6)
@@ -3643,6 +4053,10 @@ UIS.InputBegan:Connect(function(i, p)
 		if not S.SurvivorChams then ClearS() end
 		Notif(S.SurvivorChams and "Survivor Chams ON" or "Survivor Chams OFF")
 	end
+	if i.KeyCode == Enum.KeyCode.F1 then
+		S.AutoParry = not S.AutoParry
+		Notif(S.AutoParry and "Auto Parry ON" or "Auto Parry OFF")
+	end
 	-- N: toggle Auto Skill Check
 	if i.KeyCode == Enum.KeyCode.N then
 		S.AutoSkill = not S.AutoSkill
@@ -3663,5 +4077,5 @@ Cam.FieldOfView = 70
 CurrentBuild = BuildVisuals
 BuildVisuals()
 
-print("[BZX] Hub loaded v2027-01-01e")
-Notif("BZX v2027-01-01e")
+print("[BZX] Hub loaded v2027-01-01f")
+Notif("BZX v2027-01-01f")
