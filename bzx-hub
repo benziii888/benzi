@@ -1062,11 +1062,13 @@ local function BuildAvatar()
 	local ACC_LIST = {
 		{215718515, "Fiery Horns"},
 		{74891470, "Frozen Horns"},
+		{1744060292, "Poisoned Horns"},
 		{128217885, "Fall Fairy"},
 		{226189871, "St Patrick Fairy"},
 		{141742418, "Winter Fairy"},
 		{150381051, "Spring Fairy"},
 		{1365767, "Valkyrie Helm"},
+		{113717396025516, "Frostfall Valkyrie"},
 		{1474657, "The Dusekkar"},
 		{10159600649, "8-Bit Royal Crown"},
 	}
@@ -2314,68 +2316,83 @@ local function findAccessoryIn(model)
 	return nil
 end
 
-local EFFECT_KIND = {
-	[215718515] = "fire",
-	[74891470] = "ice",
-	[128217885] = "spark_orange",
-	[226189871] = "spark_green",
-	[141742418] = "ice",
-	[150381051] = "spark_purple",
-	[1365767] = "spark_gold",
-	[1474657] = "fire",
-	[10159600649] = "spark_gold",
+-- Only items that truly ship with particle FX may get a fallback emitter.
+-- Crown / plain hats must NOT get injected particles.
+local EFFECT_FALLBACK = {
+	[215718515] = "fire",       -- Fiery Horns
+	[74891470] = "ice",         -- Frozen Horns
+	[1744060292] = "poison",    -- Poisoned Horns
+	[141742418] = "ice",        -- Winter Fairy
+	[1474657] = "fire",         -- The Dusekkar
+	[113717396025516] = "ice",  -- Frostfall Valkyrie
 }
 
 local function addAccessoryEffect(root, assetId)
 	if not root then return end
 	local handle = root:IsA("BasePart") and root or root:FindFirstChild("Handle", true)
 	if not handle or not handle:IsA("BasePart") then return end
+
+	-- Always re-enable native emitters/lights from the asset. Never invent FX for plain items.
+	local hasNative = false
 	for _, d in ipairs(root:GetDescendants()) do
 		if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
 			or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Smoke") or d:IsA("PointLight") then
+			hasNative = true
 			pcall(function()
 				d.Enabled = true
-				if d:IsA("ParticleEmitter") and d.Rate < 8 then d.Rate = 28 end
 			end)
 		end
 	end
+
+	-- Strip any previous BZX fake particles (from older script versions)
+	for _, d in ipairs(root:GetDescendants()) do
+		if d.Name == "BZX_FX" or d.Name == "BZX_PE" or d.Name == "BZX_Light" then
+			pcall(function() d:Destroy() end)
+		end
+	end
+
+	if hasNative then return end
 	if handle:FindFirstChild("BZX_FX") then return end
-	local kind = EFFECT_KIND[tonumber(assetId)]
+
+	local kind = EFFECT_FALLBACK[tonumber(assetId)]
 	if not kind then return end
+
 	local mark = Instance.new("Folder")
 	mark.Name = "BZX_FX"
 	mark.Parent = handle
 	local pe = Instance.new("ParticleEmitter")
 	pe.Name = "BZX_PE"
-	pe.LightEmission = 0.85
+	pe.LightEmission = 0.7
 	pe.LockedToPart = false
-	pe.Lifetime = NumberRange.new(0.35, 0.8)
-	pe.Speed = NumberRange.new(1.2, 4.5)
+	pe.Lifetime = NumberRange.new(0.4, 0.9)
+	pe.Speed = NumberRange.new(0.8, 3.2)
 	pe.Rotation = NumberRange.new(0, 360)
-	pe.RotSpeed = NumberRange.new(-80, 80)
-	pe.SpreadAngle = Vector2.new(28, 28)
-	pe.Rate = 36
+	pe.RotSpeed = NumberRange.new(-40, 40)
+	pe.SpreadAngle = Vector2.new(20, 20)
+	pe.Rate = 22
 	pe.Enabled = true
 	local light = Instance.new("PointLight")
 	light.Name = "BZX_Light"
-	light.Range = 10
-	light.Brightness = 2.2
+	light.Range = 8
+	light.Brightness = 1.4
 	light.Parent = handle
 	if kind == "fire" then
 		pe.Texture = "rbxasset://textures/particles/fire_main.dds"
-		pe.Color = ColorSequence.new(Color3.fromRGB(255, 220, 80), Color3.fromRGB(255, 60, 0))
-		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 0.1)})
-		light.Color = Color3.fromRGB(255, 120, 30)
-	elseif kind == "ice" then
+		pe.Color = ColorSequence.new(Color3.fromRGB(255, 200, 60), Color3.fromRGB(255, 50, 0))
+		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 0.05)})
+		light.Color = Color3.fromRGB(255, 110, 30)
+	elseif kind == "poison" then
+		pe.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		pe.Color = ColorSequence.new(Color3.fromRGB(80, 255, 40), Color3.fromRGB(20, 90, 20))
+		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0.1)})
+		pe.Rate = 18
+		light.Color = Color3.fromRGB(60, 200, 40)
+	else -- ice
 		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		pe.Color = ColorSequence.new(Color3.fromRGB(180, 245, 255), Color3.fromRGB(80, 180, 255))
-		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0)})
-		light.Color = Color3.fromRGB(80, 210, 255)
-	else
-		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		pe.Color = ColorSequence.new(Color3.fromRGB(255, 220, 90))
-		pe.Size = NumberSequence.new(0.4)
-		light.Color = Color3.fromRGB(255, 210, 80)
+		pe.Color = ColorSequence.new(Color3.fromRGB(180, 245, 255), Color3.fromRGB(90, 180, 255))
+		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0)})
+		pe.Rate = 26
+		light.Color = Color3.fromRGB(90, 200, 255)
 	end
 	pe.Parent = handle
 end
