@@ -1057,67 +1057,8 @@ end
 
 local function BuildAvatar()
 	Clear()
-	Section("COPY AVATAR")
-	local box = Instance.new("TextBox")
-	box.Name = "Username"
-	box.Size = UDim2.new(1, -6, 0, 44)
-	box.BackgroundColor3 = T.Row
-	box.BackgroundTransparency = T.RowT
-	box.BorderSizePixel = 0
-	box.Text = ""
-	box.PlaceholderText = "Username atau UserId..."
-	box.PlaceholderColor3 = T.SubText
-	box.TextColor3 = T.Text
-	box.TextSize = 13
-	box.Font = Enum.Font.GothamMedium
-	box.TextXAlignment = Enum.TextXAlignment.Left
-	box.ClearTextOnFocus = false
-	box.Parent = Content
-	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
-	do
-		local pad = Instance.new("UIPadding")
-		pad.PaddingLeft = UDim.new(0, 14)
-		pad.Parent = box
-	end
+	Section("ACCESSORIES")
 
-	Btn("Copy Avatar (Username)", function()
-		local name = box.Text
-		if not name or name:gsub("%s", "") == "" then
-			Notif("Isi username")
-			return
-		end
-		task.spawn(function()
-			local ok, err = pcall(function()
-				CopyAvatarFromName(name)
-			end)
-			if not ok then
-				warn("[BZX] CopyAvatar:", err)
-				Notif("Copy gagal: " .. tostring(err):sub(1, 40))
-			end
-		end)
-	end)
-	Btn("Copy Avatar (UserId)", function()
-		local id = tonumber(box.Text)
-		if not id then
-			Notif("UserId angka")
-			return
-		end
-		task.spawn(function()
-			local ok, err = pcall(function()
-				CopyAvatarFromUserId(id)
-			end)
-			if not ok then
-				warn("[BZX] CopyAvatar:", err)
-				Notif("Copy gagal")
-			end
-		end)
-	end)
-	Btn("Clear Avatar Visual", function()
-		pcall(ClearAvatarVisual)
-		Notif("Avatar visual cleared")
-	end)
-
-	Section("ACCESSORIES (limited)")
 	local ACC_LIST = {
 		{215718515, "Fiery Horns"},
 		{74891470, "Frozen Horns"},
@@ -1126,19 +1067,82 @@ local function BuildAvatar()
 		{141742418, "Winter Fairy"},
 		{150381051, "Valkyrie"},
 		{1180433861, "Dusekkar"},
+		{10159600649, "8-Bit Royal Crown"},
 	}
+
 	for _, item in ipairs(ACC_LIST) do
 		local id, label = item[1], item[2]
-		Btn("Wear " .. label, function()
+		local row = Instance.new("Frame")
+		row.Name = "Acc_" .. tostring(id)
+		row.Size = UDim2.new(1, -6, 0, 72)
+		row.BackgroundColor3 = T.Row
+		row.BackgroundTransparency = T.RowT
+		row.BorderSizePixel = 0
+		row.Parent = Content
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+		local thumb = Instance.new("ImageLabel")
+		thumb.Name = "Thumb"
+		thumb.Size = UDim2.new(0, 56, 0, 56)
+		thumb.Position = UDim2.new(0, 10, 0.5, -28)
+		thumb.BackgroundColor3 = Color3.fromRGB(20, 20, 22)
+		thumb.BorderSizePixel = 0
+		thumb.Image = "rbxthumb://type=Asset&id=" .. tostring(id) .. "&w=150&h=150"
+		thumb.ScaleType = Enum.ScaleType.Fit
+		thumb.Parent = row
+		Instance.new("UICorner", thumb).CornerRadius = UDim.new(0, 8)
+
+		local nameL = Instance.new("TextLabel")
+		nameL.Size = UDim2.new(1, -180, 0, 22)
+		nameL.Position = UDim2.new(0, 76, 0, 12)
+		nameL.BackgroundTransparency = 1
+		nameL.Text = label
+		nameL.TextColor3 = T.Text
+		nameL.TextSize = 13
+		nameL.Font = Enum.Font.GothamMedium
+		nameL.TextXAlignment = Enum.TextXAlignment.Left
+		nameL.TextTruncate = Enum.TextTruncate.AtEnd
+		nameL.Parent = row
+
+		local idL = Instance.new("TextLabel")
+		idL.Size = UDim2.new(1, -180, 0, 18)
+		idL.Position = UDim2.new(0, 76, 0, 36)
+		idL.BackgroundTransparency = 1
+		idL.Text = "ID " .. tostring(id)
+		idL.TextColor3 = T.SubText
+		idL.TextSize = 11
+		idL.Font = Enum.Font.Gotham
+		idL.TextXAlignment = Enum.TextXAlignment.Left
+		idL.Parent = row
+
+		local wear = Instance.new("TextButton")
+		wear.Size = UDim2.new(0, 72, 0, 32)
+		wear.Position = UDim2.new(1, -84, 0.5, -16)
+		wear.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+		wear.BorderSizePixel = 0
+		wear.Text = "Wear"
+		wear.TextColor3 = T.Text
+		wear.TextSize = 12
+		wear.Font = Enum.Font.GothamMedium
+		wear.AutoButtonColor = true
+		wear.Parent = row
+		Instance.new("UICorner", wear).CornerRadius = UDim.new(0, 6)
+
+		wear.MouseButton1Click:Connect(function()
 			task.spawn(function()
 				local ok, err = pcall(function()
 					WearAccessory(id, label)
 				end)
-				if ok then Notif("Worn " .. label)
-				else Notif("Wear fail"); warn("[BZX] Wear", err) end
+				if ok then
+					Notif("Worn " .. label)
+				else
+					Notif("Wear fail")
+					warn("[BZX] Wear", err)
+				end
 			end)
 		end)
 	end
+
 	Btn("Clear Worn Accessories", function()
 		pcall(ClearWornAccessories)
 		Notif("Accessories cleared")
@@ -1330,7 +1334,7 @@ Tab("Camera", 90, "C", "🎥")
 Tab("Performance", 134, "P", "⚙")
 Tab("Skill", 178, "S", "⚔")
 Tab("Survivor", 222, "U", "🛡")
-Tab("Avatar", 266, "A", "👤")
+Tab("Accessories", 266, "A", "🎩")
 Tab("Killer", 310, "K", "🗡")
 Tab("Config", 354, "G", "💾")
 
@@ -2207,86 +2211,9 @@ local function TryAutoParry()
 end
 
 
--- ---------- Copy Avatar (full body + clothes + accessories) ----------
-local avatarVisual = nil
-local avatarSync = nil
-local hiddenParts = {}
+
+-- ---------- Accessories wear ----------
 local WornAccessories = {}
-
-function ClearAvatarVisual()
-	if avatarSync then
-		pcall(function() avatarSync:Disconnect() end)
-		avatarSync = nil
-	end
-	if avatarVisual then
-		pcall(function() avatarVisual:Destroy() end)
-		avatarVisual = nil
-	end
-	for _, rec in ipairs(hiddenParts) do
-		local inst = rec.inst
-		if inst and inst.Parent then
-			pcall(function()
-				if inst:IsA("BasePart") then
-					inst.LocalTransparencyModifier = rec.v or 0
-				elseif inst:IsA("Decal") or inst:IsA("Texture") then
-					inst.Transparency = rec.v or 0
-				end
-			end)
-		end
-	end
-	table.clear(hiddenParts)
-end
-
-local function hideLocalVisual(char, hrp)
-	for _, d in ipairs(char:GetDescendants()) do
-		if avatarVisual and d:IsDescendantOf(avatarVisual) then
-			-- skip
-		elseif d:IsA("BasePart") and d ~= hrp and d.Name ~= "HumanoidRootPart" then
-			hiddenParts[#hiddenParts + 1] = {inst = d, v = d.LocalTransparencyModifier}
-			d.LocalTransparencyModifier = 1
-		elseif d:IsA("Decal") or d:IsA("Texture") then
-			hiddenParts[#hiddenParts + 1] = {inst = d, v = d.Transparency}
-			d.Transparency = 1
-		end
-	end
-	for _, ch in ipairs(char:GetChildren()) do
-		if (ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Accoutrement")) and not (ch.Name:sub(1, 8) == "BZX_Acc_") then
-			for _, p in ipairs(ch:GetDescendants()) do
-				if p:IsA("BasePart") then
-					hiddenParts[#hiddenParts + 1] = {inst = p, v = p.LocalTransparencyModifier}
-					p.LocalTransparencyModifier = 1
-				end
-			end
-		end
-	end
-end
-
-local function applyClothingToChar(char, model)
-	local function setOrClone(className, prop)
-		local src = model:FindFirstChildOfClass(className)
-		if not src then return 0 end
-		local dst = char:FindFirstChildOfClass(className)
-		if dst and prop then
-			pcall(function() dst[prop] = src[prop] end)
-			return 1
-		end
-		if dst then pcall(function() dst:Destroy() end) end
-		src:Clone().Parent = char
-		return 1
-	end
-	local n = 0
-	n = n + setOrClone("Shirt", "ShirtTemplate")
-	n = n + setOrClone("Pants", "PantsTemplate")
-	n = n + setOrClone("ShirtGraphic", "Graphic")
-	local bc = model:FindFirstChildOfClass("BodyColors")
-	if bc then
-		local old = char:FindFirstChildOfClass("BodyColors")
-		if old then pcall(function() old:Destroy() end) end
-		bc:Clone().Parent = char
-		n = n + 1
-	end
-	return n
-end
 
 local function attachAccessoryClone(acc, char, hum)
 	local c = acc:Clone()
@@ -2304,158 +2231,24 @@ local function attachAccessoryClone(acc, char, hum)
 	end
 	pcall(function() hum:AddAccessory(c) end)
 	if not c.Parent then c.Parent = char end
+	local handle = c:FindFirstChild("Handle")
+	local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+	if handle and handle:IsA("BasePart") and head then
+		handle.Anchored = false
+		handle.CanCollide = false
+		handle.Massless = true
+		local aw = handle:FindFirstChild("AccessoryWeld")
+		if not aw then
+			local w = Instance.new("Weld")
+			w.Name = "AccessoryWeld"
+			w.Part0 = head
+			w.Part1 = handle
+			w.C0 = CFrame.new(0, 0.75, 0)
+			w.Parent = handle
+		end
+	end
 	WornAccessories[#WornAccessories + 1] = c
 	return c
-end
-
-function CopyAvatarFromUserId(userId)
-	userId = tonumber(userId)
-	if not userId then error("bad userId") end
-
-	local char = LP.Character or LP.CharacterAdded:Wait()
-	local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 8)
-	local hrp = char:FindFirstChild("HumanoidRootPart") or char:WaitForChild("HumanoidRootPart", 6)
-	if not hum or not hrp then error("no character") end
-
-	pcall(ClearAvatarVisual)
-	pcall(ClearWornAccessories)
-
-	local desc
-	pcall(function()
-		desc = Players:GetHumanoidDescriptionFromUserIdAsync(userId)
-	end)
-
-	-- Path A: ApplyDescription so clothing / body colors / accessory slots land on live humanoid
-	if desc then
-		pcall(function()
-			hum:ApplyDescription(desc)
-		end)
-	end
-
-	-- Path B: full visual model (correct body type/gender + clothes textures)
-	local model
-	local okM, errM = pcall(function()
-		model = Players:CreateHumanoidModelFromUserIdAsync(userId)
-	end)
-	if not okM or not model then
-		-- still try description-only path
-		if desc then
-			Notif("Avatar description applied")
-			print("[BZX] CopyAvatar desc-only userId=", userId)
-			return
-		end
-		error("model failed: " .. tostring(errM))
-	end
-
-	-- strip control only; KEEP Shirt/Pants/BodyColors/Accessories/Face
-	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("ModuleScript") then
-			pcall(function() d:Destroy() end)
-		end
-	end
-	local mh = model:FindFirstChildOfClass("Humanoid")
-	if mh then mh:Destroy() end
-	local anim = model:FindFirstChild("Animate")
-	if anim then anim:Destroy() end
-
-	-- also push clothing onto real char (visible if ApplyDescription was blocked)
-	local clothesN = applyClothingToChar(char, model)
-
-	-- transfer every accessory from model onto live character
-	local accN = 0
-	for _, ch in ipairs(model:GetChildren()) do
-		if ch:IsA("Accessory") or ch:IsA("Hat") or ch:IsA("Accoutrement") then
-			attachAccessoryClone(ch, char, hum)
-			accN = accN + 1
-		end
-	end
-
-	-- description accessory IDs as extra wear (layered / limited)
-	if desc then
-		local slots = {
-			desc.HatAccessory, desc.HairAccessory, desc.FaceAccessory,
-			desc.NeckAccessory, desc.ShoulderAccessory, desc.FrontAccessory,
-			desc.BackAccessory, desc.WaistAccessory,
-		}
-		for _, csv in ipairs(slots) do
-			if type(csv) == "string" and csv ~= "" then
-				for id in string.gmatch(csv, "%d+") do
-					pcall(function() WearAccessory(tonumber(id), id) end)
-				end
-			end
-		end
-	end
-
-	-- Visual overlay: same model parented under char, body parts follow live rig
-	-- so body type/gender matches the username even when VD locks the real mesh
-	model.Name = "BZX_AvatarVisual"
-	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") then
-			p.CanCollide = false
-			p.CanTouch = false
-			p.CanQuery = false
-			p.Massless = true
-			p.Anchored = true
-			pcall(function() p.LocalTransparencyModifier = 0 end)
-		elseif p:IsA("ParticleEmitter") or p:IsA("Trail") or p:IsA("Beam")
-			or p:IsA("Fire") or p:IsA("Sparkles") or p:IsA("Smoke") then
-			pcall(function() p.Enabled = true end)
-		end
-	end
-
-	local head = model:FindFirstChild("Head")
-	local accOff = {}
-	if head then
-		for _, acc in ipairs(model:GetChildren()) do
-			if acc:IsA("Accessory") or acc:IsA("Hat") or acc:IsA("Accoutrement") then
-				local handle = acc:FindFirstChild("Handle")
-				if handle and handle:IsA("BasePart") then
-					accOff[handle] = head.CFrame:ToObjectSpace(handle.CFrame)
-				end
-			end
-		end
-	end
-
-	avatarVisual = model
-	hideLocalVisual(char, hrp)
-	model.Parent = char
-
-	avatarSync = RS.RenderStepped:Connect(function()
-		if not model.Parent or not char.Parent or not hrp.Parent then return end
-		for _, p in ipairs(model:GetChildren()) do
-			if p:IsA("BasePart") then
-				local real = char:FindFirstChild(p.Name)
-				if real and real:IsA("BasePart") then
-					p.CFrame = real.CFrame
-				end
-			end
-		end
-		local vh = model:FindFirstChild("Head")
-		if vh then
-			for handle, off in pairs(accOff) do
-				if handle.Parent then
-					handle.CFrame = vh.CFrame * off
-				end
-			end
-		end
-	end)
-
-	print("[BZX] CopyAvatar full userId=", userId, "clothes=", clothesN, "acc=", accN)
-	Notif("Avatar full copied")
-end
-
-function CopyAvatarFromName(userName)
-	userName = tostring(userName):gsub("^%s+", ""):gsub("%s+$", "")
-	if userName == "" then error("empty name") end
-	local userId
-	local ok, err = pcall(function()
-		userId = Players:GetUserIdFromNameAsync(userName)
-	end)
-	if not ok or not userId then
-		error("user not found: " .. tostring(err))
-	end
-	print("[BZX] CopyAvatar name=", userName, "userId=", userId)
-	CopyAvatarFromUserId(userId)
 end
 
 local function resolveGetObjects()
@@ -2528,6 +2321,7 @@ local EFFECT_KIND = {
 	[141742418] = "ice",
 	[150381051] = "spark_purple",
 	[1180433861] = "spark_gold",
+	[10159600649] = "spark_gold",
 }
 
 local function addAccessoryEffect(root, assetId)
@@ -2930,7 +2724,6 @@ task.spawn(function()
 end)
 
 LP.CharacterAdded:Connect(function()
-	pcall(ClearAvatarVisual)
 	ClearKorbloxOverlay()
 	OrigRightLegDesc = nil
 	task.wait(0.6)
@@ -2978,6 +2771,3 @@ UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavio
 Cam.FieldOfView = 70
 CurrentBuild = BuildVisuals
 BuildVisuals()
-
-print("[BZX] Hub loaded v2027-01-01g")
-Notif("BZX v2027-01-01g — parry default OFF")
