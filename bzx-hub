@@ -29,6 +29,12 @@ local S = {
 	RedLightCol = Color3.fromRGB(255, 40, 40),
 	KillerCol = Color3.fromRGB(255, 50, 50),
 	SurvivorCol = Color3.fromRGB(50, 180, 255),
+	GiftChams = false,
+	GiftCol = Color3.fromRGB(255, 60, 60),
+	GiftShowDist = true,
+	TrapChams = false,
+	TrapCol = Color3.fromRGB(255, 140, 0),
+	TrapShowDist = true,
 	Cursor = true,
 	Panel = true,
 
@@ -85,7 +91,7 @@ local S = {
 local flying, flyBV, flyBG = false, nil, nil
 local flyVel = Vector3.zero
 local isSkill, lastSkill = false, 0
-local ActiveK, ActiveS = {}, {}
+local ActiveK, ActiveS, ActiveGift, ActiveTrap = {}, {}, {}, {}
 local ConfigFolder = "BZX_Configs"
 local ConfigNameBox
 local lastCamCF = nil
@@ -882,6 +888,24 @@ local function BuildVisuals()
 	Toggle("Survivor Chams", S.SurvivorChams, function(v) S.SurvivorChams = v if not v then ClearS() end end)
 	ColorPicker("Survivor Color", S.SurvivorCol, function(c) S.SurvivorCol = c end)
 
+	Section("GIFT / TRAP CHAMS")
+	Toggle("Gift Chams", S.GiftChams, function(v)
+		S.GiftChams = v
+		if not v then ClearGift() end
+		if v then ScanWorldChams() end
+		Notif(v and "Gift Chams ON" or "Gift Chams OFF")
+	end)
+	ColorPicker("Gift Color", S.GiftCol, function(c) S.GiftCol = c RefreshGiftColors() end)
+	Toggle("Gift Distance", S.GiftShowDist, function(v) S.GiftShowDist = v end)
+	Toggle("Trap Chams (Butcher)", S.TrapChams, function(v)
+		S.TrapChams = v
+		if not v then ClearTrap() end
+		if v then ScanWorldChams() end
+		Notif(v and "Trap Chams ON" or "Trap Chams OFF")
+	end)
+	ColorPicker("Trap Color", S.TrapCol, function(c) S.TrapCol = c RefreshTrapColors() end)
+	Toggle("Trap Distance", S.TrapShowDist, function(v) S.TrapShowDist = v end)
+
 	Section("RED LIGHT")
 	Toggle("Custom Red Light", S.RedLight, function(v) S.RedLight = v end)
 	ColorPicker("Red Light Color", S.RedLightCol, function(c) S.RedLightCol = c end)
@@ -1628,6 +1652,219 @@ end
 function ClearK() for _, h in pairs(ActiveK) do if h and h.Parent then h:Destroy() end end table.clear(ActiveK) end
 function ClearS() for _, h in pairs(ActiveS) do if h and h.Parent then h:Destroy() end end table.clear(ActiveS) end
 
+function ClearGift()
+	for root, rec in pairs(ActiveGift) do
+		if type(rec) == "table" then
+			if rec.hl and rec.hl.Parent then pcall(function() rec.hl:Destroy() end) end
+			if rec.bb and rec.bb.Parent then pcall(function() rec.bb:Destroy() end) end
+		elseif rec and rec.Parent then
+			pcall(function() rec:Destroy() end)
+		end
+	end
+	table.clear(ActiveGift)
+end
+
+function ClearTrap()
+	for root, rec in pairs(ActiveTrap) do
+		if type(rec) == "table" then
+			if rec.hl and rec.hl.Parent then pcall(function() rec.hl:Destroy() end) end
+			if rec.bb and rec.bb.Parent then pcall(function() rec.bb:Destroy() end) end
+		elseif rec and rec.Parent then
+			pcall(function() rec:Destroy() end)
+		end
+	end
+	table.clear(ActiveTrap)
+end
+
+function RefreshGiftColors()
+	for _, rec in pairs(ActiveGift) do
+		if type(rec) == "table" and rec.hl then
+			rec.hl.FillColor = S.GiftCol
+			rec.hl.OutlineColor = S.GiftCol
+		end
+	end
+end
+
+function RefreshTrapColors()
+	for _, rec in pairs(ActiveTrap) do
+		if type(rec) == "table" and rec.hl then
+			rec.hl.FillColor = S.TrapCol
+			rec.hl.OutlineColor = S.TrapCol
+		end
+	end
+end
+
+local GIFT_KEYS = {
+	"gift", "present", "kado", "hadiah",
+	"christmasgift", "xmasgift", "eventgift", "ornamentgift",
+	"giftbox", "presentbox", "gift_box", "present_box", "wrappedgift",
+}
+local TRAP_KEYS = {
+	"trap", "tendon", "tendons", "steeltrap", "steel trap",
+	"beartrap", "bear trap", "snare", "butchertrap", "butcher trap",
+	"jawtrap", "legtrap", "leg trap", "irontrap",
+}
+
+local function elname(inst)
+	return tostring(inst and inst.Name or ""):lower()
+end
+
+local function ekeyHit(n, keys)
+	if not n or n == "" then return false end
+	if n == "box" or n == "crate" or n == "chest" or n == "container" then return false end
+	for i = 1, #keys do
+		if n == keys[i] or n:find(keys[i], 1, true) then return true end
+	end
+	return false
+end
+
+local function eisPlayerOwned(inst)
+	local a = inst
+	while a do
+		if a:IsA("Player") or a:IsA("Backpack") or a:IsA("StarterPack") then return true end
+		if a:IsA("Model") and a:FindFirstChildOfClass("Humanoid") then return true end
+		a = a.Parent
+	end
+	return false
+end
+
+local function erootOf(inst)
+	if not inst then return nil end
+	if inst:IsA("Model") then return inst end
+	if inst:IsA("BasePart") then
+		return inst:FindFirstAncestorOfClass("Model") or inst
+	end
+	if inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
+		local p = inst.Parent
+		if not p then return nil end
+		return p:IsA("Model") and p or (p:FindFirstAncestorOfClass("Model") or p)
+	end
+	return inst:FindFirstAncestorOfClass("Model") or inst
+end
+
+local function epartOf(root)
+	if not root then return nil end
+	if root:IsA("BasePart") then return root end
+	if root:IsA("Model") then
+		return root.PrimaryPart
+			or root:FindFirstChild("Handle")
+			or root:FindFirstChildWhichIsA("BasePart")
+	end
+	return root:FindFirstChildWhichIsA("BasePart")
+end
+
+local function eclassify(inst)
+	if not inst or not inst.Parent then return nil end
+	if eisPlayerOwned(inst) then return nil end
+	local n = elname(inst)
+	if inst:IsA("ProximityPrompt") then
+		local blob = ((inst.ObjectText or "") .. " " .. (inst.ActionText or "") .. " " .. inst.Name):lower()
+		if ekeyHit(blob, GIFT_KEYS) or blob:find("pick", 1, true) or blob:find("collect", 1, true) then
+			return "gift"
+		end
+		if ekeyHit(blob, TRAP_KEYS) then return "trap" end
+	end
+	if ekeyHit(n, GIFT_KEYS) then return "gift" end
+	if ekeyHit(n, TRAP_KEYS) then return "trap" end
+	-- parent chain name (1 level up)
+	if inst.Parent then
+		local pn = elname(inst.Parent)
+		if ekeyHit(pn, GIFT_KEYS) then return "gift" end
+		if ekeyHit(pn, TRAP_KEYS) then return "trap" end
+	end
+	return nil
+end
+
+local function makeWorldCham(root, kind)
+	local part = epartOf(root)
+	if not part then return end
+	local bag = kind == "gift" and ActiveGift or ActiveTrap
+	if bag[root] then return end
+	local col = kind == "gift" and S.GiftCol or S.TrapCol
+	local hl = Instance.new("Highlight")
+	hl.Name = kind == "gift" and "BZX_GiftCham" or "BZX_TrapCham"
+	hl.Adornee = root:IsA("Model") and root or part
+	hl.FillColor = col
+	hl.OutlineColor = col
+	hl.FillTransparency = 0.45
+	hl.OutlineTransparency = 0
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.Parent = root:IsA("Model") and root or part
+	local bb, tl
+	local show = kind == "gift" and S.GiftShowDist or S.TrapShowDist
+	if show then
+		bb = Instance.new("BillboardGui")
+		bb.Name = "BZX_Dist"
+		bb.Size = UDim2.new(0, 80, 0, 18)
+		bb.AlwaysOnTop = true
+		bb.StudsOffset = Vector3.new(0, 2.2, 0)
+		bb.Adornee = part
+		bb.Parent = part
+		tl = Instance.new("TextLabel")
+		tl.Size = UDim2.new(1, 0, 1, 0)
+		tl.BackgroundTransparency = 1
+		tl.TextColor3 = col
+		tl.TextStrokeTransparency = 0.4
+		tl.Font = Enum.Font.GothamBold
+		tl.TextSize = 12
+		tl.Text = kind == "gift" and "GIFT" or "TRAP"
+		tl.Parent = bb
+	end
+	bag[root] = {hl = hl, bb = bb, tl = tl, part = part, kind = kind}
+end
+
+local function considerWorld(inst)
+	if not S.GiftChams and not S.TrapChams then return end
+	local kind = eclassify(inst)
+	if not kind then return end
+	if kind == "gift" and not S.GiftChams then return end
+	if kind == "trap" and not S.TrapChams then return end
+	local root = erootOf(inst)
+	if not root then return end
+	makeWorldCham(root, kind)
+end
+
+function ScanWorldChams()
+	if not S.GiftChams and not S.TrapChams then return end
+	for _, d in ipairs(workspace:GetDescendants()) do
+		pcall(considerWorld, d)
+	end
+end
+
+task.spawn(function()
+	workspace.DescendantAdded:Connect(function(inst)
+		if not S.GiftChams and not S.TrapChams then return end
+		task.defer(function()
+			pcall(considerWorld, inst)
+		end)
+	end)
+end)
+
+task.spawn(function()
+	while true do
+		local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+		local function tickBag(bag, showFlag, label)
+			for root, rec in pairs(bag) do
+				if not root or not root.Parent then
+					if type(rec) == "table" then
+						if rec.hl then pcall(function() rec.hl:Destroy() end) end
+						if rec.bb then pcall(function() rec.bb:Destroy() end) end
+					end
+					bag[root] = nil
+				elseif type(rec) == "table" and rec.tl and rec.part and myHRP and showFlag then
+					local dist = (rec.part.Position - myHRP.Position).Magnitude
+					rec.tl.Text = string.format("%s %.0fm", label, dist)
+				end
+			end
+		end
+		if S.GiftChams then tickBag(ActiveGift, S.GiftShowDist, "GIFT") end
+		if S.TrapChams then tickBag(ActiveTrap, S.TrapShowDist, "TRAP") end
+		task.wait(0.35)
+	end
+end)
+
+
+
 function AddK(c)
 	if not c or ActiveK[c] then return end
 	local h = Instance.new("Highlight")
@@ -1740,6 +1977,8 @@ local function ApplyAll()
 	ApplyPerf()
 	if not S.KillerChams then ClearK() end
 	if not S.SurvivorChams then ClearS() end
+	if not S.GiftChams then ClearGift() end
+	if not S.TrapChams then ClearTrap() end
 	if not S.Fly and flying then StopFly() end
 	UIS.MouseIconEnabled = S.Cursor
 	UIS.MouseBehavior = S.Cursor and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
@@ -2232,22 +2471,70 @@ local function attachAccessoryClone(acc, char, hum)
 			pcall(function() d.Enabled = true end)
 		end
 	end
-	pcall(function() hum:AddAccessory(c) end)
-	if not c.Parent then c.Parent = char end
+
+	-- Prefer engine attachment weld (correct offset for Valk / Frostfall / crown)
+	local added = false
+	pcall(function()
+		hum:AddAccessory(c)
+		added = true
+	end)
+	if not c.Parent then
+		c.Parent = char
+	end
+
 	local handle = c:FindFirstChild("Handle")
-	local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-	if handle and handle:IsA("BasePart") and head then
+	if handle and handle:IsA("BasePart") then
 		handle.Anchored = false
 		handle.CanCollide = false
 		handle.Massless = true
+
+		-- Drop bad manual welds from older versions
+		for _, ch in ipairs(handle:GetChildren()) do
+			if ch.Name == "AccessoryWeld" and (ch:IsA("Weld") or ch:IsA("WeldConstraint") or ch:IsA("Motor6D")) then
+				-- keep if Part0 is already a body part with matching attachment intent
+			end
+		end
+
 		local aw = handle:FindFirstChild("AccessoryWeld")
-		if not aw then
-			local w = Instance.new("Weld")
-			w.Name = "AccessoryWeld"
-			w.Part0 = head
-			w.Part1 = handle
-			w.C0 = CFrame.new(0, 0.75, 0)
-			w.Parent = handle
+		local okWeld = aw and (aw:IsA("Weld") or aw:IsA("Motor6D")) and aw.Part0 and aw.Part1
+		if not okWeld then
+			-- Match catalog Attachment → character Attachment (HatAttachment, FaceFrontAttachment, etc.)
+			local accAtt = handle:FindFirstChildOfClass("Attachment")
+			local bodyAtt = nil
+			if accAtt then
+				bodyAtt = char:FindFirstChild(accAtt.Name, true)
+				if bodyAtt and not bodyAtt:IsA("Attachment") then bodyAtt = nil end
+			end
+			if not bodyAtt then
+				for _, name in ipairs({"HatAttachment", "HairAttachment", "FaceFrontAttachment", "FaceCenterAttachment", "NeckAttachment"}) do
+					local a = handle:FindFirstChild(name) or handle:FindFirstChild(name, true)
+					if a and a:IsA("Attachment") then
+						accAtt = a
+						bodyAtt = char:FindFirstChild(name, true)
+						if bodyAtt and bodyAtt:IsA("Attachment") then break end
+						bodyAtt = nil
+					end
+				end
+			end
+			local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+			if accAtt and bodyAtt and bodyAtt.Parent and bodyAtt.Parent:IsA("BasePart") then
+				local w = Instance.new("Weld")
+				w.Name = "AccessoryWeld"
+				w.Part0 = bodyAtt.Parent
+				w.Part1 = handle
+				w.C0 = bodyAtt.CFrame
+				w.C1 = accAtt.CFrame
+				w.Parent = handle
+			elseif head then
+				-- last resort: sit on top of head, not behind (use upright local up)
+				local w = Instance.new("Weld")
+				w.Name = "AccessoryWeld"
+				w.Part0 = head
+				w.Part1 = handle
+				w.C0 = CFrame.new(0, 0.6, 0)
+				w.C1 = CFrame.new()
+				w.Parent = handle
+			end
 		end
 	end
 	WornAccessories[#WornAccessories + 1] = c
