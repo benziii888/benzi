@@ -2565,15 +2565,31 @@ local _getObjectsFn = nil
 local function loadAssetModel(assetId)
 	assetId = tonumber(assetId)
 	if not assetId then return nil end
-	local url = "rbxassetid://" .. tostring(assetId)
+	local urls = {
+		"rbxassetid://" .. tostring(assetId),
+		"http://www.roblox.com/asset/?id=" .. tostring(assetId),
+		"https://www.roblox.com/asset/?id=" .. tostring(assetId),
+	}
 	if not _getObjectsFn then _getObjectsFn = resolveGetObjects() end
+
+	-- 1) executor GetObjects (several URL shapes)
 	if type(_getObjectsFn) == "function" then
-		local ok, objs = pcall(_getObjectsFn, url)
+		for _, url in ipairs(urls) do
+			local ok, objs = pcall(_getObjectsFn, url)
+			if ok and type(objs) == "table" and objs[1] then
+				print("[BZX] loadAsset GetObjects OK", assetId, url)
+				return objs[1]
+			end
+		end
+		-- some executors want numeric id
+		local ok, objs = pcall(_getObjectsFn, assetId)
 		if ok and type(objs) == "table" and objs[1] then
-			print("[BZX] loadAsset GetObjects OK", assetId)
+			print("[BZX] loadAsset GetObjects numeric OK", assetId)
 			return objs[1]
 		end
 	end
+
+	-- 2) InsertService
 	local model
 	pcall(function()
 		model = game:GetService("InsertService"):LoadAsset(assetId)
@@ -2582,11 +2598,33 @@ local function loadAssetModel(assetId)
 		print("[BZX] loadAsset InsertService OK", assetId)
 		return model
 	end
+
+	-- 3) game:GetObjects direct
+	for _, url in ipairs(urls) do
+		pcall(function()
+			local objs = game:GetObjects(url)
+			if type(objs) == "table" and objs[1] then model = objs[1] end
+		end)
+		if model then
+			print("[BZX] loadAsset game:GetObjects OK", assetId)
+			return model
+		end
+	end
+
+	-- 4) AssetService (newer clients)
 	pcall(function()
-		local objs = game:GetObjects(url)
-		if type(objs) == "table" then model = objs[1] end
+		local as = game:GetService("AssetService")
+		if as and as.LoadAssetAsync then
+			model = as:LoadAssetAsync(assetId)
+		end
 	end)
-	return model
+	if model then
+		print("[BZX] loadAsset AssetService OK", assetId)
+		return model
+	end
+
+	print("[BZX] loadAsset FAILED", assetId)
+	return nil
 end
 
 local function findAccessoryIn(model)
@@ -2600,18 +2638,115 @@ local function findAccessoryIn(model)
 		end
 	end
 	if model:FindFirstChild("Handle") then return model end
+	-- modern catalog: Model with MeshPart(s) only
+	if model:IsA("Model") or model:IsA("Folder") then
+		local mp = model:FindFirstChildWhichIsA("MeshPart", true) or model:FindFirstChildWhichIsA("BasePart", true)
+		if mp then return model end
+	end
+	if model:IsA("MeshPart") or model:IsA("BasePart") then return model end
 	return nil
 end
 
+local function forceAccessoryVisible(root)
+	for _, d in ipairs(root:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored = false
+			d.CanCollide = false
+			d.Massless = true
+			pcall(function() d.LocalTransparencyModifier = 0 end)
+			-- Frostfall is translucent ice; keep slight transparency but not invisible
+			if d.Transparency >= 0.85 then
+				d.Transparency = 0.2
+			end
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			pcall(function()
+				if d.Transparency > 0.85 then d.Transparency = 0 end
+			end)
+		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") then
+			pcall(function() d.Enabled = true end)
+		end
+	end
+	if root:IsA("BasePart") then
+		root.Anchored = false
+		root.CanCollide = false
+		root.Massless = true
+		pcall(function() root.LocalTransparencyModifier = 0 end)
+		if root.Transparency >= 0.85 then root.Transparency = 0.2 end
+	end
+end
+
+local function wrapAsAccessory(src)
+	if src:IsA("Accessory") or src:IsA("Hat") or src:IsA("Accoutrement") then
+		return src:Clone()
+	end
+	local acc = Instance.new("Accessory")
+	acc.Name = "BZX_Acc_Wrapped"
+	acc.AccessoryType = Enum.AccessoryType.Hat
+
+	local handle
+	if src:IsA("BasePart") then
+		handle = src:Clone()
+	else
+		local clone = src:Clone()
+		handle = clone:FindFirstChild("Handle")
+		if not handle then
+			handle = clone:FindFirstChildWhichIsA("MeshPart", true) or clone:FindFirstChildWhichIsA("BasePart", true)
+		end
+		if handle then
+			-- move handle under accessory; keep children
+			for _, ch in ipairs(clone:GetChildren()) do
+				if ch ~= handle then
+					-- keep other mesh parts welded later
+					ch.Parent = acc
+				end
+			end
+			handle.Parent = acc
+			pcall(function() clone:Destroy() end)
+		else
+			pcall(function() clone:Destroy() end)
+			return nil
+		end
+	end
+	handle.Name = "Handle"
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.Massless = true
+	handle.Parent = acc
+
+	if not handle:FindFirstChildOfClass("Attachment") then
+		local att = Instance.new("Attachment")
+		att.Name = "HatAttachment"
+		att.Parent = handle
+	end
+	return acc
+end
+
+local function weldExtrasToHandle(acc)
+	local handle = acc:FindFirstChild("Handle")
+	if not handle then return end
+	for _, ch in ipairs(acc:GetChildren()) do
+		if ch ~= handle and ch:IsA("BasePart") then
+			ch.Anchored = false
+			ch.CanCollide = false
+			ch.Massless = true
+			local w = Instance.new("Weld")
+			w.Name = "ExtraMeshWeld"
+			w.Part0 = handle
+			w.Part1 = ch
+			w.C0 = handle.CFrame:ToObjectSpace(ch.CFrame)
+			w.Parent = handle
+		end
+	end
+end
+
 -- Only items that truly ship with particle FX may get a fallback emitter.
--- Crown / plain hats must NOT get injected particles.
 local EFFECT_FALLBACK = {
-	[215718515] = "fire",       -- Fiery Horns
-	[74891470] = "ice",         -- Frozen Horns
-	[1744060292] = "poison",    -- Poisoned Horns
-	[141742418] = "ice",        -- Winter Fairy
-	[1474657] = "fire",         -- The Dusekkar
-	[113717396025516] = "ice",  -- Frostfall Valkyrie
+	[215718515] = "fire",
+	[74891470] = "ice",
+	[1744060292] = "poison",
+	[141742418] = "ice",
+	[1474657] = "fire",
+	[113717396025516] = "ice",
 }
 
 local function addAccessoryEffect(root, assetId)
@@ -2619,28 +2754,21 @@ local function addAccessoryEffect(root, assetId)
 	local handle = root:IsA("BasePart") and root or root:FindFirstChild("Handle", true)
 	if not handle or not handle:IsA("BasePart") then return end
 
-	-- Always re-enable native emitters/lights from the asset. Never invent FX for plain items.
 	local hasNative = false
 	for _, d in ipairs(root:GetDescendants()) do
 		if d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
 			or d:IsA("Fire") or d:IsA("Sparkles") or d:IsA("Smoke") or d:IsA("PointLight") then
 			hasNative = true
-			pcall(function()
-				d.Enabled = true
-			end)
+			pcall(function() d.Enabled = true end)
 		end
 	end
-
-	-- Strip any previous BZX fake particles (from older script versions)
 	for _, d in ipairs(root:GetDescendants()) do
 		if d.Name == "BZX_FX" or d.Name == "BZX_PE" or d.Name == "BZX_Light" then
 			pcall(function() d:Destroy() end)
 		end
 	end
-
 	if hasNative then return end
 	if handle:FindFirstChild("BZX_FX") then return end
-
 	local kind = EFFECT_FALLBACK[tonumber(assetId)]
 	if not kind then return end
 
@@ -2674,7 +2802,7 @@ local function addAccessoryEffect(root, assetId)
 		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0.1)})
 		pe.Rate = 18
 		light.Color = Color3.fromRGB(60, 200, 40)
-	else -- ice
+	else
 		pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 		pe.Color = ColorSequence.new(Color3.fromRGB(180, 245, 255), Color3.fromRGB(90, 180, 255))
 		pe.Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0)})
@@ -2691,27 +2819,88 @@ function WearAccessory(assetId, label)
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if not hum then error("no character") end
 	print("[BZX] Wear start", assetId, label or "")
+
+	-- Path 1: physical asset load
 	local model = loadAssetModel(assetId)
-	local acc = findAccessoryIn(model)
-	if acc then
-		local clone = attachAccessoryClone(acc, char, hum)
-		addAccessoryEffect(clone, assetId)
-		if model and model ~= acc then pcall(function() model:Destroy() end) end
-		print("[BZX] Wear physical OK", assetId)
-		return
-	end
 	if model then
-		local clone = model:Clone()
-		clone.Name = "BZX_Acc_" .. tostring(assetId)
-		clone.Parent = char
-		WornAccessories[#WornAccessories + 1] = clone
-		addAccessoryEffect(clone, assetId)
-		pcall(function() model:Destroy() end)
-		print("[BZX] Wear model parent OK", assetId)
+		forceAccessoryVisible(model)
+		local acc = findAccessoryIn(model)
+		local clone
+		if acc and (acc:IsA("Accessory") or acc:IsA("Hat") or acc:IsA("Accoutrement")) then
+			clone = attachAccessoryClone(acc, char, hum)
+		elseif acc then
+			clone = wrapAsAccessory(acc)
+			if clone then
+				forceAccessoryVisible(clone)
+				weldExtrasToHandle(clone)
+				clone = attachAccessoryClone(clone, char, hum)
+			end
+		else
+			clone = wrapAsAccessory(model)
+			if clone then
+				forceAccessoryVisible(clone)
+				weldExtrasToHandle(clone)
+				clone = attachAccessoryClone(clone, char, hum)
+			end
+		end
+		if clone and clone.Parent then
+			addAccessoryEffect(clone, assetId)
+			forceAccessoryVisible(clone)
+			-- ensure still under character after a frame (some games strip)
+			task.defer(function()
+				if clone and clone.Parent == nil and char.Parent then
+					pcall(function() hum:AddAccessory(clone) end)
+					if not clone.Parent then clone.Parent = char end
+					forceAccessoryVisible(clone)
+				end
+			end)
+			if model and model ~= acc and model.Parent == nil then
+				-- already consumed
+			elseif model and model ~= clone then
+				pcall(function() model:Destroy() end)
+			end
+			print("[BZX] Wear physical OK", assetId, clone:GetFullName())
+			return
+		end
+		pcall(function() if model then model:Destroy() end end)
+	end
+
+	-- Path 2: HumanoidDescription HatAccessory (works for many modern catalog hats like Frostfall)
+	local applied = false
+	pcall(function()
+		local desc = hum:GetAppliedDescription()
+		-- put id in hat slot; keep other accessories
+		local hat = tostring(desc.HatAccessory or "")
+		local idStr = tostring(assetId)
+		if hat == "" then
+			desc.HatAccessory = idStr
+		elseif not hat:find(idStr, 1, true) then
+			desc.HatAccessory = hat .. "," .. idStr
+		else
+			desc.HatAccessory = idStr
+		end
+		hum:ApplyDescription(desc)
+		applied = true
+	end)
+	if applied then
+		print("[BZX] Wear description HatAccessory OK", assetId)
+		-- wait a beat then force-visible any new accessories
+		task.delay(0.35, function()
+			local c = LP.Character
+			if not c then return end
+			for _, ch in ipairs(c:GetChildren()) do
+				if ch:IsA("Accessory") or ch:IsA("Hat") then
+					forceAccessoryVisible(ch)
+					addAccessoryEffect(ch, assetId)
+				end
+			end
+		end)
+		Notif("Worn " .. tostring(label or assetId) .. " (desc)")
 		return
 	end
-	-- description slot fallback
-	local slots = { "HatAccessory", "ShoulderAccessory", "BackAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory", "FrontAccessory", "WaistAccessory" }
+
+	-- Path 3: try other description slots
+	local slots = { "HatAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory", "ShoulderAccessory", "FrontAccessory", "BackAccessory", "WaistAccessory" }
 	for _, field in ipairs(slots) do
 		local ok = pcall(function()
 			local test = hum:GetAppliedDescription()
@@ -2720,10 +2909,12 @@ function WearAccessory(assetId, label)
 		end)
 		if ok then
 			print("[BZX] Wear description slot", field, assetId)
+			Notif("Worn " .. tostring(label or assetId))
 			return
 		end
 	end
-	error("wear failed id=" .. tostring(assetId))
+
+	error("wear failed id=" .. tostring(assetId) .. " (GetObjects blocked?)")
 end
 
 function ClearWornAccessories()
