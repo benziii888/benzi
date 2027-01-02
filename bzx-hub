@@ -2457,88 +2457,284 @@ end
 -- ---------- Accessories wear ----------
 local WornAccessories = {}
 
-local function attachAccessoryClone(acc, char, hum)
-	local c = acc:Clone()
-	c.Name = "BZX_Acc_" .. tostring(c.Name):gsub("^BZX_Acc_", "")
-	for _, d in ipairs(c:GetDescendants()) do
+local function forceVisibleDeep(root)
+	if not root then return end
+	local list = {root}
+	pcall(function()
+		for _, d in ipairs(root:GetDescendants()) do
+			list[#list + 1] = d
+		end
+	end)
+	for i = 1, #list do
+		local d = list[i]
 		if d:IsA("BasePart") then
 			d.Anchored = false
 			d.CanCollide = false
 			d.Massless = true
+			d.CastShadow = true
 			pcall(function() d.LocalTransparencyModifier = 0 end)
-			if d.Transparency > 0.9 then d.Transparency = 0 end
-		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") then
+			-- never leave fully invisible; ice hats stay slightly clear
+			if d.Transparency > 0.6 then
+				d.Transparency = 0.15
+			end
+			if d.Size.Magnitude < 0.05 then
+				d.Size = Vector3.new(1, 1, 1)
+			end
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			pcall(function()
+				if d.Transparency > 0.7 then d.Transparency = 0 end
+			end)
+		elseif d:IsA("SpecialMesh") then
+			pcall(function()
+				if d.Scale.Magnitude < 0.05 then d.Scale = Vector3.new(1, 1, 1) end
+			end)
+		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke")
+			or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("PointLight") then
 			pcall(function() d.Enabled = true end)
 		end
 	end
+end
 
-	-- Prefer engine attachment weld (correct offset for Valk / Frostfall / crown)
-	local added = false
-	pcall(function()
-		hum:AddAccessory(c)
-		added = true
-	end)
-	if not c.Parent then
-		c.Parent = char
+local function getHead(char)
+	return char:FindFirstChild("Head")
+		or (char:FindFirstChild("UpperTorso") and char.UpperTorso)
+		or char:FindFirstChild("HumanoidRootPart")
+		or char:FindFirstChildWhichIsA("BasePart")
+end
+
+local function stripWelds(part)
+	for _, ch in ipairs(part:GetChildren()) do
+		if ch:IsA("Weld") or ch:IsA("WeldConstraint") or ch:IsA("Motor6D") or ch:IsA("RigidConstraint") then
+			pcall(function() ch:Destroy() end)
+		end
+	end
+end
+
+-- Hard-attach any accessory/model to the head so the game cannot leave it floating/invisible.
+local function hardAttachToCharacter(root, char, hum)
+	forceVisibleDeep(root)
+	root.Name = "BZX_Acc_" .. tostring(root.Name):gsub("^BZX_Acc_", "")
+
+	local head = getHead(char)
+	if not head then
+		root.Parent = char
+		return root
 	end
 
-	local handle = c:FindFirstChild("Handle")
-	if handle and handle:IsA("BasePart") then
-		handle.Anchored = false
-		handle.CanCollide = false
-		handle.Massless = true
-
-		-- Drop bad manual welds from older versions
-		for _, ch in ipairs(handle:GetChildren()) do
-			if ch.Name == "AccessoryWeld" and (ch:IsA("Weld") or ch:IsA("WeldConstraint") or ch:IsA("Motor6D")) then
-				-- keep if Part0 is already a body part with matching attachment intent
+	-- Preload meshes so MeshParts are not invisible for 1–2s
+	pcall(function()
+		local cp = game:GetService("ContentProvider")
+		local assets = {}
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("MeshPart") and d.MeshId and d.MeshId ~= "" then
+				assets[#assets + 1] = d.MeshId
+				if d.TextureID and d.TextureID ~= "" then assets[#assets + 1] = d.TextureID end
+			elseif d:IsA("SpecialMesh") then
+				if d.MeshId and d.MeshId ~= "" then assets[#assets + 1] = d.MeshId end
+				if d.TextureId and d.TextureId ~= "" then assets[#assets + 1] = d.TextureId end
 			end
 		end
+		if #assets > 0 then cp:PreloadAsync(assets) end
+	end)
 
-		local aw = handle:FindFirstChild("AccessoryWeld")
-		local okWeld = aw and (aw:IsA("Weld") or aw:IsA("Motor6D")) and aw.Part0 and aw.Part1
-		if not okWeld then
-			-- Match catalog Attachment → character Attachment (HatAttachment, FaceFrontAttachment, etc.)
-			local accAtt = handle:FindFirstChildOfClass("Attachment")
-			local bodyAtt = nil
-			if accAtt then
-				bodyAtt = char:FindFirstChild(accAtt.Name, true)
-				if bodyAtt and not bodyAtt:IsA("Attachment") then bodyAtt = nil end
+	local parts = {}
+	if root:IsA("BasePart") then
+		parts[1] = root
+	else
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("BasePart") then
+				parts[#parts + 1] = d
 			end
-			if not bodyAtt then
-				for _, name in ipairs({"HatAttachment", "HairAttachment", "FaceFrontAttachment", "FaceCenterAttachment", "NeckAttachment"}) do
-					local a = handle:FindFirstChild(name) or handle:FindFirstChild(name, true)
-					if a and a:IsA("Attachment") then
-						accAtt = a
-						bodyAtt = char:FindFirstChild(name, true)
-						if bodyAtt and bodyAtt:IsA("Attachment") then break end
-						bodyAtt = nil
-					end
-				end
+		end
+	end
+	if #parts == 0 then
+		root.Parent = char
+		return root
+	end
+
+	-- Prefer real Handle, else part that has HatAttachment, else largest MeshPart
+	local handle = nil
+	if not root:IsA("BasePart") then
+		handle = root:FindFirstChild("Handle")
+	end
+	if not (handle and handle:IsA("BasePart")) then
+		for i = 1, #parts do
+			local p = parts[i]
+			if p:FindFirstChild("HatAttachment") or p:FindFirstChildOfClass("Attachment") then
+				handle = p
+				break
 			end
-			local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-			if accAtt and bodyAtt and bodyAtt.Parent and bodyAtt.Parent:IsA("BasePart") then
+		end
+	end
+	if not (handle and handle:IsA("BasePart")) then
+		local best, bestVol = nil, -1
+		for i = 1, #parts do
+			local p = parts[i]
+			local vol = p.Size.X * p.Size.Y * p.Size.Z
+			if p:IsA("MeshPart") then vol = vol + 100 end
+			if vol > bestVol then best, bestVol = p, vol end
+		end
+		handle = best
+	end
+
+	-- Capture relative offsets BEFORE any reparent/move
+	local rel = {}
+	for i = 1, #parts do
+		local p = parts[i]
+		if p ~= handle then
+			rel[p] = handle.CFrame:ToObjectSpace(p.CFrame)
+		end
+	end
+	local accAtt = handle:FindFirstChild("HatAttachment")
+		or handle:FindFirstChild("HairAttachment")
+		or handle:FindFirstChild("FaceFrontAttachment")
+		or handle:FindFirstChildOfClass("Attachment")
+	local attCF = accAtt and accAtt.CFrame or CFrame.new()
+
+	-- Build Accessory bag
+	local bag = root
+	if not (root:IsA("Accessory") or root:IsA("Hat") or root:IsA("Accoutrement")) then
+		local acc = Instance.new("Accessory")
+		acc.Name = root.Name
+		pcall(function() acc.AccessoryType = Enum.AccessoryType.Hat end)
+		if root:IsA("BasePart") then
+			root.Parent = acc
+		else
+			for _, ch in ipairs(root:GetChildren()) do
+				ch.Parent = acc
+			end
+			pcall(function() if root.Parent == nil or root.Parent ~= acc then root:Destroy() end end)
+		end
+		bag = acc
+	end
+
+	handle.Name = "Handle"
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.Massless = true
+	handle.Parent = bag
+
+	bag.Parent = char
+	pcall(function() if hum then hum:AddAccessory(bag) end end)
+	if bag.Parent == nil then bag.Parent = char end
+
+	-- Re-resolve handle after reparent
+	handle = bag:FindFirstChild("Handle") or handle
+	forceVisibleDeep(bag)
+	stripWelds(handle)
+
+	-- Weld extras using pre-captured relative offsets
+	for p, cf in pairs(rel) do
+		if p and p.Parent then
+			stripWelds(p)
+			p.Anchored = false
+			p.CanCollide = false
+			p.Massless = true
+			local w = Instance.new("Weld")
+			w.Name = "BZX_Extra"
+			w.Part0 = handle
+			w.Part1 = p
+			w.C0 = cf
+			w.C1 = CFrame.new()
+			w.Parent = handle
+		end
+	end
+	-- also weld any part we missed (new refs after reparent)
+	for _, d in ipairs(bag:GetDescendants()) do
+		if d:IsA("BasePart") and d ~= handle and not d:FindFirstChild("BZX_Extra") then
+			local already = false
+			for _, w in ipairs(handle:GetChildren()) do
+				if w:IsA("Weld") and w.Part1 == d then already = true break end
+			end
+			if not already then
 				local w = Instance.new("Weld")
-				w.Name = "AccessoryWeld"
-				w.Part0 = bodyAtt.Parent
-				w.Part1 = handle
-				w.C0 = bodyAtt.CFrame
-				w.C1 = accAtt.CFrame
-				w.Parent = handle
-			elseif head then
-				-- last resort: sit on top of head, not behind (use upright local up)
-				local w = Instance.new("Weld")
-				w.Name = "AccessoryWeld"
-				w.Part0 = head
-				w.Part1 = handle
-				w.C0 = CFrame.new(0, 0.6, 0)
+				w.Name = "BZX_Extra"
+				w.Part0 = handle
+				w.Part1 = d
+				w.C0 = CFrame.new()
 				w.C1 = CFrame.new()
 				w.Parent = handle
 			end
 		end
 	end
-	WornAccessories[#WornAccessories + 1] = c
-	return c
+
+	-- Head weld
+	local bodyAtt = nil
+	if accAtt then
+		bodyAtt = char:FindFirstChild(accAtt.Name, true)
+		if bodyAtt and not bodyAtt:IsA("Attachment") then bodyAtt = nil end
+	end
+	if not bodyAtt and head then
+		bodyAtt = head:FindFirstChild("HatAttachment") or head:FindFirstChild("HairAttachment")
+	end
+
+	local w = Instance.new("Weld")
+	w.Name = "AccessoryWeld"
+	if bodyAtt and accAtt and bodyAtt.Parent and bodyAtt.Parent:IsA("BasePart") then
+		w.Part0 = bodyAtt.Parent
+		w.Part1 = handle
+		w.C0 = bodyAtt.CFrame
+		w.C1 = attCF
+	else
+		w.Part0 = head
+		w.Part1 = handle
+		w.C0 = CFrame.new(0, 0.6, 0)
+		w.C1 = CFrame.new()
+	end
+	w.Parent = handle
+	pcall(function()
+		handle.CFrame = w.Part0.CFrame * w.C0 * w.C1:Inverse()
+	end)
+
+	-- Frostfall / icy / glass: force readable on snow maps
+	local n = string.lower(bag.Name)
+	local icy = n:find("icy", 1, true) or n:find("frost", 1, true) or n:find("valk", 1, true) or n:find("glass", 1, true)
+	for _, d in ipairs(bag:GetDescendants()) do
+		if d:IsA("BasePart") then
+			pcall(function() d.LocalTransparencyModifier = 0 end)
+			if icy then
+				if d.Transparency > 0.25 then d.Transparency = 0.12 end
+				if d.Material == Enum.Material.ForceField or d.Material == Enum.Material.Glass then
+					d.Material = Enum.Material.Ice
+				end
+				-- ensure mesh scale not zero
+				if d:IsA("MeshPart") and d.Size.Magnitude < 0.2 then
+					d.Size = Vector3.new(1.5, 1.2, 1.5)
+				end
+			else
+				if d.Transparency > 0.85 then d.Transparency = 0 end
+			end
+		end
+	end
+
+	forceVisibleDeep(bag)
+	print("[BZX] attach parts=", #parts, "bag=", bag:GetFullName(), "handleSize=", tostring(handle.Size))
+	return bag
+end
+
+local function attachAccessoryClone(acc, char, hum)
+	local c = acc:Clone()
+	local bag = hardAttachToCharacter(c, char, hum)
+	WornAccessories[#WornAccessories + 1] = bag
+	-- fight appearance reset for a short window
+	task.spawn(function()
+		for _ = 1, 10 do
+			task.wait(0.2)
+			if not bag or not bag.Parent then break end
+			forceVisibleDeep(bag)
+			local h = bag:FindFirstChild("Handle") or bag:FindFirstChildWhichIsA("BasePart", true)
+			local head = getHead(char)
+			if h and head and not h:FindFirstChild("AccessoryWeld") then
+				local w = Instance.new("Weld")
+				w.Name = "AccessoryWeld"
+				w.Part0 = head
+				w.Part1 = h
+				w.C0 = CFrame.new(0, 0.55, 0)
+				w.Parent = h
+			end
+		end
+	end)
+	return bag
 end
 
 local function resolveGetObjects()
@@ -2552,6 +2748,15 @@ local function resolveGetObjects()
 			if getgenv then
 				local g = getgenv()
 				if type(g) == "table" then fn = g[n] end
+			end
+		end)
+		if type(fn) == "function" then return fn end
+		pcall(function()
+			if getrenv then
+				local r = getrenv()
+				if type(r) == "table" and type(r.game) == "userdata" then
+					fn = r.game.GetObjects
+				end
 			end
 		end)
 		if type(fn) == "function" then return fn end
@@ -2572,16 +2777,14 @@ local function loadAssetModel(assetId)
 	}
 	if not _getObjectsFn then _getObjectsFn = resolveGetObjects() end
 
-	-- 1) executor GetObjects (several URL shapes)
 	if type(_getObjectsFn) == "function" then
 		for _, url in ipairs(urls) do
 			local ok, objs = pcall(_getObjectsFn, url)
 			if ok and type(objs) == "table" and objs[1] then
-				print("[BZX] loadAsset GetObjects OK", assetId, url)
+				print("[BZX] loadAsset GetObjects OK", assetId)
 				return objs[1]
 			end
 		end
-		-- some executors want numeric id
 		local ok, objs = pcall(_getObjectsFn, assetId)
 		if ok and type(objs) == "table" and objs[1] then
 			print("[BZX] loadAsset GetObjects numeric OK", assetId)
@@ -2589,7 +2792,6 @@ local function loadAssetModel(assetId)
 		end
 	end
 
-	-- 2) InsertService
 	local model
 	pcall(function()
 		model = game:GetService("InsertService"):LoadAsset(assetId)
@@ -2599,7 +2801,6 @@ local function loadAssetModel(assetId)
 		return model
 	end
 
-	-- 3) game:GetObjects direct
 	for _, url in ipairs(urls) do
 		pcall(function()
 			local objs = game:GetObjects(url)
@@ -2611,7 +2812,6 @@ local function loadAssetModel(assetId)
 		end
 	end
 
-	-- 4) AssetService (newer clients)
 	pcall(function()
 		local as = game:GetService("AssetService")
 		if as and as.LoadAssetAsync then
@@ -2638,108 +2838,15 @@ local function findAccessoryIn(model)
 		end
 	end
 	if model:FindFirstChild("Handle") then return model end
-	-- modern catalog: Model with MeshPart(s) only
 	if model:IsA("Model") or model:IsA("Folder") then
-		local mp = model:FindFirstChildWhichIsA("MeshPart", true) or model:FindFirstChildWhichIsA("BasePart", true)
-		if mp then return model end
+		if model:FindFirstChildWhichIsA("MeshPart", true) or model:FindFirstChildWhichIsA("BasePart", true) then
+			return model
+		end
 	end
 	if model:IsA("MeshPart") or model:IsA("BasePart") then return model end
 	return nil
 end
 
-local function forceAccessoryVisible(root)
-	for _, d in ipairs(root:GetDescendants()) do
-		if d:IsA("BasePart") then
-			d.Anchored = false
-			d.CanCollide = false
-			d.Massless = true
-			pcall(function() d.LocalTransparencyModifier = 0 end)
-			-- Frostfall is translucent ice; keep slight transparency but not invisible
-			if d.Transparency >= 0.85 then
-				d.Transparency = 0.2
-			end
-		elseif d:IsA("Decal") or d:IsA("Texture") then
-			pcall(function()
-				if d.Transparency > 0.85 then d.Transparency = 0 end
-			end)
-		elseif d:IsA("ParticleEmitter") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") then
-			pcall(function() d.Enabled = true end)
-		end
-	end
-	if root:IsA("BasePart") then
-		root.Anchored = false
-		root.CanCollide = false
-		root.Massless = true
-		pcall(function() root.LocalTransparencyModifier = 0 end)
-		if root.Transparency >= 0.85 then root.Transparency = 0.2 end
-	end
-end
-
-local function wrapAsAccessory(src)
-	if src:IsA("Accessory") or src:IsA("Hat") or src:IsA("Accoutrement") then
-		return src:Clone()
-	end
-	local acc = Instance.new("Accessory")
-	acc.Name = "BZX_Acc_Wrapped"
-	acc.AccessoryType = Enum.AccessoryType.Hat
-
-	local handle
-	if src:IsA("BasePart") then
-		handle = src:Clone()
-	else
-		local clone = src:Clone()
-		handle = clone:FindFirstChild("Handle")
-		if not handle then
-			handle = clone:FindFirstChildWhichIsA("MeshPart", true) or clone:FindFirstChildWhichIsA("BasePart", true)
-		end
-		if handle then
-			-- move handle under accessory; keep children
-			for _, ch in ipairs(clone:GetChildren()) do
-				if ch ~= handle then
-					-- keep other mesh parts welded later
-					ch.Parent = acc
-				end
-			end
-			handle.Parent = acc
-			pcall(function() clone:Destroy() end)
-		else
-			pcall(function() clone:Destroy() end)
-			return nil
-		end
-	end
-	handle.Name = "Handle"
-	handle.Anchored = false
-	handle.CanCollide = false
-	handle.Massless = true
-	handle.Parent = acc
-
-	if not handle:FindFirstChildOfClass("Attachment") then
-		local att = Instance.new("Attachment")
-		att.Name = "HatAttachment"
-		att.Parent = handle
-	end
-	return acc
-end
-
-local function weldExtrasToHandle(acc)
-	local handle = acc:FindFirstChild("Handle")
-	if not handle then return end
-	for _, ch in ipairs(acc:GetChildren()) do
-		if ch ~= handle and ch:IsA("BasePart") then
-			ch.Anchored = false
-			ch.CanCollide = false
-			ch.Massless = true
-			local w = Instance.new("Weld")
-			w.Name = "ExtraMeshWeld"
-			w.Part0 = handle
-			w.Part1 = ch
-			w.C0 = handle.CFrame:ToObjectSpace(ch.CFrame)
-			w.Parent = handle
-		end
-	end
-end
-
--- Only items that truly ship with particle FX may get a fallback emitter.
 local EFFECT_FALLBACK = {
 	[215718515] = "fire",
 	[74891470] = "ice",
@@ -2752,7 +2859,10 @@ local EFFECT_FALLBACK = {
 local function addAccessoryEffect(root, assetId)
 	if not root then return end
 	local handle = root:IsA("BasePart") and root or root:FindFirstChild("Handle", true)
-	if not handle or not handle:IsA("BasePart") then return end
+	if not handle or not handle:IsA("BasePart") then
+		handle = root:FindFirstChildWhichIsA("BasePart", true)
+	end
+	if not handle then return end
 
 	local hasNative = false
 	for _, d in ipairs(root:GetDescendants()) do
@@ -2820,78 +2930,71 @@ function WearAccessory(assetId, label)
 	if not hum then error("no character") end
 	print("[BZX] Wear start", assetId, label or "")
 
-	-- Path 1: physical asset load
 	local model = loadAssetModel(assetId)
 	if model then
-		forceAccessoryVisible(model)
+		forceVisibleDeep(model)
+		print("[BZX] asset class=", model.ClassName, "children=", #model:GetChildren())
 		local acc = findAccessoryIn(model)
-		local clone
-		if acc and (acc:IsA("Accessory") or acc:IsA("Hat") or acc:IsA("Accoutrement")) then
-			clone = attachAccessoryClone(acc, char, hum)
-		elseif acc then
-			clone = wrapAsAccessory(acc)
-			if clone then
-				forceAccessoryVisible(clone)
-				weldExtrasToHandle(clone)
-				clone = attachAccessoryClone(clone, char, hum)
-			end
+		local bag
+		if acc then
+			local clone = acc:Clone()
+			forceVisibleDeep(clone)
+			bag = hardAttachToCharacter(clone, char, hum)
 		else
-			clone = wrapAsAccessory(model)
-			if clone then
-				forceAccessoryVisible(clone)
-				weldExtrasToHandle(clone)
-				clone = attachAccessoryClone(clone, char, hum)
-			end
+			local clone = model:Clone()
+			forceVisibleDeep(clone)
+			bag = hardAttachToCharacter(clone, char, hum)
 		end
-		if clone and clone.Parent then
-			addAccessoryEffect(clone, assetId)
-			forceAccessoryVisible(clone)
-			-- ensure still under character after a frame (some games strip)
-			task.defer(function()
-				if clone and clone.Parent == nil and char.Parent then
-					pcall(function() hum:AddAccessory(clone) end)
-					if not clone.Parent then clone.Parent = char end
-					forceAccessoryVisible(clone)
-				end
-			end)
-			if model and model ~= acc and model.Parent == nil then
-				-- already consumed
-			elseif model and model ~= clone then
-				pcall(function() model:Destroy() end)
+		pcall(function() model:Destroy() end)
+		if bag and bag.Parent then
+			WornAccessories[#WornAccessories + 1] = bag
+			addAccessoryEffect(bag, assetId)
+			forceVisibleDeep(bag)
+			local h = bag:FindFirstChild("Handle") or bag:FindFirstChildWhichIsA("BasePart", true)
+			if h then
+				print("[BZX] Wear physical OK", assetId, "parent=", bag.Parent.Name,
+					"handleT=", string.format("%.2f", h.Transparency),
+					"size=", tostring(h.Size),
+					"pos=", tostring(h.Position))
+			else
+				print("[BZX] Wear physical OK", assetId, "no handle part")
 			end
-			print("[BZX] Wear physical OK", assetId, clone:GetFullName())
+			-- debug Frostfall structure once
+			if assetId == 113717396025516 then
+				for _, d in ipairs(bag:GetDescendants()) do
+					if d:IsA("BasePart") then
+						print("[BZX]  part", d.Name, d.ClassName, "T=", d.Transparency, "size=", tostring(d.Size),
+							"mesh=", d:IsA("MeshPart") and d.MeshId or "-")
+					end
+				end
+			end
+			Notif("Worn " .. tostring(label or assetId))
 			return
 		end
-		pcall(function() if model then model:Destroy() end end)
 	end
 
-	-- Path 2: HumanoidDescription HatAccessory (works for many modern catalog hats like Frostfall)
+	-- Description fallback
 	local applied = false
 	pcall(function()
 		local desc = hum:GetAppliedDescription()
-		-- put id in hat slot; keep other accessories
-		local hat = tostring(desc.HatAccessory or "")
 		local idStr = tostring(assetId)
-		if hat == "" then
-			desc.HatAccessory = idStr
-		elseif not hat:find(idStr, 1, true) then
-			desc.HatAccessory = hat .. "," .. idStr
-		else
-			desc.HatAccessory = idStr
+		local hat = tostring(desc.HatAccessory or "")
+		if hat == "" or not hat:find(idStr, 1, true) then
+			desc.HatAccessory = (hat ~= "" and (hat .. "," .. idStr)) or idStr
 		end
 		hum:ApplyDescription(desc)
 		applied = true
 	end)
 	if applied then
-		print("[BZX] Wear description HatAccessory OK", assetId)
-		-- wait a beat then force-visible any new accessories
-		task.delay(0.35, function()
+		print("[BZX] Wear description OK", assetId)
+		task.delay(0.4, function()
 			local c = LP.Character
 			if not c then return end
 			for _, ch in ipairs(c:GetChildren()) do
 				if ch:IsA("Accessory") or ch:IsA("Hat") then
-					forceAccessoryVisible(ch)
-					addAccessoryEffect(ch, assetId)
+					forceVisibleDeep(ch)
+					-- hard re-weld anything description spawned
+					pcall(function() hardAttachToCharacter(ch, c, hum) end)
 				end
 			end
 		end)
@@ -2899,22 +3002,7 @@ function WearAccessory(assetId, label)
 		return
 	end
 
-	-- Path 3: try other description slots
-	local slots = { "HatAccessory", "HairAccessory", "FaceAccessory", "NeckAccessory", "ShoulderAccessory", "FrontAccessory", "BackAccessory", "WaistAccessory" }
-	for _, field in ipairs(slots) do
-		local ok = pcall(function()
-			local test = hum:GetAppliedDescription()
-			test[field] = tostring(assetId)
-			hum:ApplyDescription(test)
-		end)
-		if ok then
-			print("[BZX] Wear description slot", field, assetId)
-			Notif("Worn " .. tostring(label or assetId))
-			return
-		end
-	end
-
-	error("wear failed id=" .. tostring(assetId) .. " (GetObjects blocked?)")
+	error("wear failed id=" .. tostring(assetId))
 end
 
 function ClearWornAccessories()
